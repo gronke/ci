@@ -1300,6 +1300,181 @@ jobs:
           test ! -e ns/refused.md || { echo "::error::a refused selection wrote notes"; exit 1; }
           echo "✓ the selection refusals hold"
 
+  # changelog `check` mode with notes-limit: [Unreleased] rendered as the release
+  # body, whole and under a selection, against a bound under, at and over its
+  # size in characters. The fixture holds multi-byte characters, so a count of
+  # bytes would fail the steps at the bound.
+  selftest-changelog-bound:
+    name: exercise the changelog release body bound
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: stage a changelog with multi-byte characters and a released copy of it
+        run: |
+          set -euo pipefail
+          mkdir -p nb nb-cut
+          cat > nb/CHANGELOG.md <<'EOF'
+          # Changelog
+
+          ## [Unreleased]
+
+          ### Security
+
+          - A header named `Straße` is compared byte for byte → no case folding.
+
+          ### Fixed
+
+          - A price of 5 € renders with its sign.
+          - **Breaking:** a name such as „Zoë“ or 🦀 is kept as written.
+          - An unmarked fix that the selection leaves out, with ä, ö and ü,
+            and a continuation line long enough that the body without it is shorter
+            than the body with it and the closing paragraph that counts it.
+            - A sub-item of the unmarked fix, which the selection leaves out with it.
+
+          ## [1.0.0] - 2025-01-01
+
+          - The first release.
+          EOF
+          sed 's/^## \[Unreleased\]$/## [9.9.9] - 2026-01-01/' nb/CHANGELOG.md > nb-cut/CHANGELOG.md
+      - name: render the release body whole
+        uses: ./.github/actions/changelog
+        with:
+          mode: notes
+          format: markdown
+          version: "9.9.9"
+          out: whole.md
+          working-directory: nb-cut
+      - name: render the release body under a selection
+        uses: ./.github/actions/changelog
+        with:
+          mode: notes
+          format: markdown
+          version: "9.9.9"
+          out: selected.md
+          working-directory: nb-cut
+          notes-full-groups: Security
+          notes-full-marker: "**Breaking:**"
+          notes-rest-url: https://example.invalid/x/blob/v9.9.9/CHANGELOG.md
+      - name: count the characters of both bodies
+        id: size
+        run: |
+          set -euo pipefail
+          whole=$(LC_ALL=C.UTF-8 wc -m < nb-cut/whole.md)
+          selected=$(LC_ALL=C.UTF-8 wc -m < nb-cut/selected.md)
+          bytes=$(wc -c < nb-cut/whole.md)
+          [ "$bytes" -gt "$whole" ] || { echo "::error::the fixture holds no multi-byte character"; exit 1; }
+          [ "$selected" -lt "$whole" ] || { echo "::error::the selection did not shorten the body"; exit 1; }
+          {
+            echo "whole=$whole"
+            echo "whole_under=$((whole + 1))"
+            echo "whole_over=$((whole - 1))"
+            echo "selected=$selected"
+            echo "selected_under=$((selected + 1))"
+            echo "selected_over=$((selected - 1))"
+          } >> "$GITHUB_OUTPUT"
+          echo "✓ the whole body holds $whole characters in $bytes bytes, the selected body $selected characters"
+      - name: check passes under the bound
+        uses: ./.github/actions/changelog
+        with:
+          mode: check
+          working-directory: nb
+          notes-limit: ${{ steps.size.outputs.whole_under }}
+      - name: check passes exactly at the bound
+        uses: ./.github/actions/changelog
+        with:
+          mode: check
+          working-directory: nb
+          notes-limit: ${{ steps.size.outputs.whole }}
+      - name: check fails over the bound (negative control)
+        id: over_whole
+        continue-on-error: true
+        uses: ./.github/actions/changelog
+        with:
+          mode: check
+          working-directory: nb
+          notes-limit: ${{ steps.size.outputs.whole_over }}
+      - name: check passes under the bound with a selection
+        uses: ./.github/actions/changelog
+        with:
+          mode: check
+          working-directory: nb
+          notes-limit: ${{ steps.size.outputs.selected_under }}
+          notes-full-groups: Security
+          notes-full-marker: "**Breaking:**"
+          notes-rest-url: https://example.invalid/x/blob/v9.9.9/CHANGELOG.md
+      - name: check passes exactly at the bound with a selection
+        uses: ./.github/actions/changelog
+        with:
+          mode: check
+          working-directory: nb
+          notes-limit: ${{ steps.size.outputs.selected }}
+          notes-full-groups: Security
+          notes-full-marker: "**Breaking:**"
+          notes-rest-url: https://example.invalid/x/blob/v9.9.9/CHANGELOG.md
+      - name: check fails over the bound with a selection (negative control)
+        id: over_selected
+        continue-on-error: true
+        uses: ./.github/actions/changelog
+        with:
+          mode: check
+          working-directory: nb
+          notes-limit: ${{ steps.size.outputs.selected_over }}
+          notes-full-groups: Security
+          notes-full-marker: "**Breaking:**"
+          notes-rest-url: https://example.invalid/x/blob/v9.9.9/CHANGELOG.md
+      - name: check refuses a bound that is not a number (negative control)
+        id: limit_nan
+        continue-on-error: true
+        uses: ./.github/actions/changelog
+        with:
+          mode: check
+          working-directory: nb
+          notes-limit: 120k
+      - name: check refuses a selection without notes-rest-url (negative control)
+        id: check_no_url
+        continue-on-error: true
+        uses: ./.github/actions/changelog
+        with:
+          mode: check
+          working-directory: nb
+          notes-limit: ${{ steps.size.outputs.whole_under }}
+          notes-full-groups: Security
+      - name: check writes the size to the step summary, and refuses a bound that is not a number with its message
+        working-directory: nb
+        run: |
+          set -euo pipefail
+          action="$GITHUB_WORKSPACE/.github/actions/changelog"
+          log="$RUNNER_TEMP/bound.log" summary="$RUNNER_TEMP/bound-summary.md"
+          whole=${{ steps.size.outputs.whole }}
+          check() {
+            : > "$summary"
+            env GITHUB_ACTION_PATH="$action" GITHUB_STEP_SUMMARY="$summary" INPUT_MODE=check "$@" bash "$action/changelog.sh" > "$log" 2>&1
+          }
+          line() { printf "The release body of \`[Unreleased]\`, rendered whole, holds %d characters; notes-limit is %d." "$1" "$2"; }
+          check INPUT_NOTES_LIMIT="$whole" || { cat "$log"; echo "::error::check failed at the bound"; exit 1; }
+          [ "$(cat "$summary")" = "$(line "$whole" "$whole")" ] || { echo "::error::the summary of a passing bound reads: $(cat "$summary")"; exit 1; }
+          if check INPUT_NOTES_LIMIT="$((whole - 1))"; then echo "::error::check passed over the bound"; exit 1; fi
+          grep -qF "::error::the release body of [Unreleased], rendered whole, holds $whole characters, more than notes-limit ($((whole - 1)))" "$log" \
+            || { cat "$log"; echo "::error::the error over the bound does not name both numbers"; exit 1; }
+          [ "$(cat "$summary")" = "$(line "$whole" "$((whole - 1))")" ] || { echo "::error::the summary of a failing bound reads: $(cat "$summary")"; exit 1; }
+          check INPUT_NOTES_LIMIT=999999999 || { cat "$log"; echo "::error::check refused a bound of nine digits"; exit 1; }
+          [ "$(cat "$summary")" = "$(line "$whole" 999999999)" ] || { echo "::error::the summary of a bound of nine digits reads: $(cat "$summary")"; exit 1; }
+          for limit in 120k 1000000000 007; do
+            if check INPUT_NOTES_LIMIT="$limit"; then echo "::error::check took notes-limit $limit"; exit 1; fi
+            grep -qF "::error::notes-limit must be a number of characters, a positive whole number of at most nine digits, written without a leading zero (got '$limit')" "$log" \
+              || { cat "$log"; echo "::error::the refusal of notes-limit $limit does not say why"; exit 1; }
+            [ ! -s "$summary" ] || { echo "::error::a refused notes-limit wrote a summary line: $(cat "$summary")"; exit 1; }
+          done
+          echo "✓ the step summary states the size whether the bound passes or fails, a bound of nine digits passes, and a bound that is not a number of at most nine digits written without a leading zero is refused before any summary"
+      - name: assert the negative controls failed
+        run: |
+          set -euo pipefail
+          [ "${{ steps.over_whole.outcome }}" = "failure" ] || { echo "::error::a body over the bound passed"; exit 1; }
+          [ "${{ steps.over_selected.outcome }}" = "failure" ] || { echo "::error::a selected body over the bound passed"; exit 1; }
+          [ "${{ steps.limit_nan.outcome }}" = "failure" ] || { echo "::error::a bound that is not a number was not refused"; exit 1; }
+          [ "${{ steps.check_no_url.outcome }}" = "failure" ] || { echo "::error::check did not refuse a selection without notes-rest-url"; exit 1; }
+          echo "✓ the bound holds under, at and over the size, whole and under a selection"
+
   selftest-cut-release:
     name: exercise the cut-release action
     runs-on: ubuntu-latest

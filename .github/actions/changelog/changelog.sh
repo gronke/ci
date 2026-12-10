@@ -15,10 +15,16 @@
 #   INPUT_BASELINE_VERSION  check: version the crate must exceed (else the greatest release
 #                           tag, pre-releases included, by SemVer precedence)
 #   INPUT_DATE              cut: date stamped on the released section (else today, UTC)
-#   INPUT_NOTES_FULL_GROUPS notes: comma-separated group names the notes carry whole
-#   INPUT_NOTES_FULL_MARKER notes: literal text; an entry holding it is carried whole
-#   INPUT_NOTES_REST_URL    notes: where the entries the notes leave out are read;
+#   INPUT_NOTES_FULL_GROUPS notes, and check, which validates the selection and measures under it
+#                           with notes-limit: comma-separated group names the notes carry whole
+#   INPUT_NOTES_FULL_MARKER notes, and check, which validates the selection and measures under it
+#                           with notes-limit: literal text; an entry holding it is carried whole
+#   INPUT_NOTES_REST_URL    notes, and check, which validates the selection and measures under it
+#                           with notes-limit: where the entries the notes leave out are read;
 #                           required with either of the two above, refused without them
+#   INPUT_NOTES_LIMIT       check: the most characters, a positive whole number of at most nine
+#                           digits, written without a leading zero, that [Unreleased] may
+#                           render to as a release body
 set -euo pipefail
 
 source "$GITHUB_ACTION_PATH/../_lib/crate-version.sh"
@@ -293,6 +299,17 @@ render_section() {
   fi
 }
 
+# The number of characters of $1 into CHARS, counted as Unicode code points
+# under the C.UTF-8 locale (as `wc -m` counts them), not as bytes. Where the
+# runner has no C.UTF-8 locale, bash counts bytes, which is never less, and says so.
+count_chars() {
+  local LC_ALL=C.UTF-8 probe=$'\xc3\xa4'
+  if [ "${#probe}" -ne 1 ]; then
+    echo "::warning::no C.UTF-8 locale on this runner; the size is counted in bytes, which is at least the number of characters"
+  fi
+  CHARS="${#1}"
+}
+
 # SemVer precedence (semver_gt from _lib) decides order; the numeric components
 # feed the breaking-bump rule (a prerelease suffix on a component is ignored there).
 ver_part() {
@@ -303,6 +320,12 @@ ver_part() {
 
 case "${INPUT_MODE:-}" in
   check)
+    validate_selection
+    LIMIT="${INPUT_NOTES_LIMIT:-}"
+    if [ -n "$LIMIT" ] && ! [[ "$LIMIT" =~ ^[1-9][0-9]{0,8}$ ]]; then
+      echo "::error::notes-limit must be a number of characters, a positive whole number of at most nine digits, written without a leading zero (got '$LIMIT')"
+      exit 1
+    fi
     if ! grep -q '^## \[Unreleased\]' "$CHANGELOG"; then
       echo "✓ no [Unreleased] section in $CHANGELOG; nothing to check"
       exit 0
@@ -311,6 +334,24 @@ case "${INPUT_MODE:-}" in
     if [ -z "$(printf '%s' "$BODY" | tr -d '[:space:]')" ]; then
       echo "✓ [Unreleased] is empty; nothing to check"
       exit 0
+    fi
+    if [ -n "$LIMIT" ]; then
+      # The bound: [Unreleased] rendered as notes mode writes the release body
+      # (markdown, the selection applied, a trailing newline), counted in characters.
+      render_section "## [Unreleased]" markdown
+      count_chars "$RENDERED"$'\n'
+      SHAPE="whole"
+      [ "$SELECTING" = false ] || SHAPE="under the selection of notes-full-groups and notes-full-marker"
+      if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+        # shellcheck disable=SC2016  # the backticks are Markdown, not a subshell
+        printf 'The release body of `[Unreleased]`, rendered %s, holds %d characters; notes-limit is %d.\n' \
+          "$SHAPE" "$CHARS" "$LIMIT" >> "$GITHUB_STEP_SUMMARY"
+      fi
+      if [ "$CHARS" -gt "$LIMIT" ]; then
+        echo "::error::the release body of [Unreleased], rendered $SHAPE, holds $CHARS characters, more than notes-limit ($LIMIT); shorten entries, or carry less of the section with notes-full-groups and notes-full-marker"
+        exit 1
+      fi
+      echo "✓ the release body of [Unreleased], rendered $SHAPE, holds $CHARS characters, within notes-limit ($LIMIT)"
     fi
     if [ -z "$VERSION" ]; then
       # No crate and no version input: the bump rule needs the next version,

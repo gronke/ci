@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com); releases are 
 ### Added
 
 - `changelog`: `notes-full-groups`, `notes-full-marker` and `notes-rest-url` make the `notes` rendering carry the named groups whole and every entry that holds the marker, and close with the number of entries left out and the URL where they are read; with the three empty the section is rendered whole.
+- `changelog`: `notes-limit` bounds the release body in `check`: `[Unreleased]` is rendered as `notes` writes the body, under the same selection inputs, and the check fails where it holds more characters than the bound; the step summary states the size either way.
 
 ### Fixed
 

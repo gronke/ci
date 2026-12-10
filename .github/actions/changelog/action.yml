@@ -1,7 +1,7 @@
 name: Changelog
 description: >-
   Keep a "Keep a Changelog" CHANGELOG.md coherent with the crate's declared version.
-  `check` gates a pull request on the version bump rule, `cut` turns [Unreleased] into the released section and exports CHANGELOG_VERSION, and `notes` renders a released section as plain text or Markdown for a tag message or release body.
+  `check` gates a pull request on the version bump rule and, with notes-limit, on the size of the release body, `cut` turns [Unreleased] into the released section and exports CHANGELOG_VERSION, and `notes` renders a released section as plain text or Markdown for a tag message or release body.
 
 inputs:
   mode:
@@ -42,18 +42,24 @@ inputs:
     default: "plain"
   notes-full-groups:
     description: >-
-      notes: comma-separated group names (the text of a `### <group>` heading) whose entries the notes carry whole, for example `Security, Removed`; compared case-insensitively after the blanks around them are trimmed.
+      notes, and check, which validates the selection and measures under it with notes-limit: comma-separated group names (the text of a `### <group>` heading) whose entries the notes carry whole, for example `Security, Removed`; compared case-insensitively after the blanks around them are trimmed.
       Empty with notes-full-marker empty renders the section whole; either needs notes-rest-url.
     required: false
     default: ""
   notes-full-marker:
     description: >-
-      notes: literal text, for example `**Breaking:**`; an entry that holds it in any of its lines is carried whole, whatever its group.
+      notes, and check, which validates the selection and measures under it with notes-limit: literal text, for example `**Breaking:**`; an entry that holds it in any of its lines is carried whole, whatever its group.
     required: false
     default: ""
   notes-rest-url:
     description: >-
-      notes: the URL where the entries the notes leave out are read, for example the changelog at the release tag; required with notes-full-groups or notes-full-marker, refused without them.
+      notes, and check, which validates the selection and measures under it with notes-limit: the URL where the entries the notes leave out are read, for example the changelog at the release tag; required with notes-full-groups or notes-full-marker, refused without them.
+    required: false
+    default: ""
+  notes-limit:
+    description: >-
+      check: the most characters, a positive whole number of at most nine digits, written without a leading zero, that the [Unreleased] section may render to as a release body (Markdown, under the selection of notes-full-groups and notes-full-marker), counted as Unicode code points; empty skips the bound.
+      The step summary states the size of a body it measures, and the check fails above the bound.
     required: false
     default: ""
   baseline-version:
@@ -84,6 +90,7 @@ runs:
         INPUT_NOTES_FULL_GROUPS: ${{ inputs.notes-full-groups }}
         INPUT_NOTES_FULL_MARKER: ${{ inputs.notes-full-marker }}
         INPUT_NOTES_REST_URL: ${{ inputs.notes-rest-url }}
+        INPUT_NOTES_LIMIT: ${{ inputs.notes-limit }}
         INPUT_BASELINE_VERSION: ${{ inputs.baseline-version }}
         INPUT_DATE: ${{ inputs.date }}
       run: bash "$GITHUB_ACTION_PATH/changelog.sh"

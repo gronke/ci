@@ -41,6 +41,7 @@ Publication is the one irreversible step: GitHub's immutable releases lock the p
 The candidate and publish actions take the version as a required input, and `cargo-publish` reads it from Cargo.toml only.
 The first change after a release bumps the version; later pull requests in the same window ride along.
 The `changelog` action's `check` mode enforces this on every pull request: while `CHANGELOG.md` carries `[Unreleased]` entries, the version must exceed the greatest release tag by SemVer precedence (`1.0.0-rc1 < 1.0.0`), and a `**Breaking` entry demands a minor bump on 0.x or a major bump from 1.x.
+With `notes-limit`, `check` also renders `[Unreleased]` as the release body and fails where it holds more characters than the bound, so a pull request learns that the section outgrows GitHub's limit of 125,000 characters before the draft step does.
 A multi-member workspace passes `package:` to name the crate whose version is the release version; the tag convention is repo-wide `v*`, and each action invocation checks exactly one package.
 Without a Cargo.toml, `check` degrades to section/tag coherence: the newest released section must carry its tag, warning when it does not.
 
