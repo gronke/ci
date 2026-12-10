@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com); releases are 
 - `rust-cache-save`: below the target directory the prune removes nothing behind a symbolic link: a profile directory behind a link is not entered, one whose `deps/`, `.fingerprint/` or `build/` is a link keeps its build output and its top-level files, and a target directory whose path, without its trailing slashes, is a link is not pruned, where it removed files outside the target directory.
 - `rust-cache-save`: under the layout up to cargo 1.99 the prune removes the `.fingerprint/` and `build/` entries of a workspace member whose package name holds a hyphen, which it kept.
 - `rust-cache-save`: a dependency whose name is a workspace member's name followed by a hyphen and more keeps its `.fingerprint/` and `build/` entries, which the prune removed, so the next build compiled it again.
+- `publish-dry-run`: the prep recognises a build tree in the `.crate` by `deps/<target>-<hash>` up to cargo 1.99 and `build/<package>/<hash>/fingerprint/` from cargo 1.100, where it looked for `.fingerprint/`, which a list made without git leaves out, since cargo skips hidden directories there, and which cargo 1.100 does not write, and so let a build tree without incremental state pass.
 
 ## [3.0.0] - 2026-10-08
 

@@ -116,8 +116,14 @@ if [ "$PUBLISHABLE" = "true" ]; then
   # A build tree or a cargo home inside the crate directory ends up in the
   # .crate unless the manifest excludes it; a gate that validates that archive
   # validates the wrong thing. Cargo skips its own target directory, but not a
-  # second one another step left behind.
-  if cargo package --list --no-verify --locked -p "$NAME" | grep -Eq '(^|/)(\.fingerprint|incremental)/|(^|/)registry/(index|cache|src)/'; then
+  # second one another step left behind. Where cargo walks the directory,
+  # without git, the list leaves out hidden directories such as .fingerprint/,
+  # and cargo 1.100 writes none, so a build tree is recognised by what every
+  # list shows: deps/<target>-<hash> up to cargo 1.99,
+  # build/<package>/<hash>/fingerprint/ from cargo 1.100, and incremental/
+  # under both.
+  if cargo package --list --no-verify --locked -p "$NAME" |
+    grep -Eq '(^|/)deps/[^/]+-[0-9a-f]{16}(\.[^/]+)?$|(^|/)build/[^/]+/[0-9a-f]{16}/fingerprint/|(^|/)incremental/|(^|/)registry/(index|cache|src)/'; then
     echo "::error::the .crate for ${NAME} packages a cargo build tree or cargo home; keep every target-dir and cargo-cache outside the crate directory, or exclude them in Cargo.toml"
     exit 1
   fi
