@@ -808,6 +808,498 @@ jobs:
           [ "${{ steps.notes_absent.outcome }}" = "failure" ] || { echo "::error::notes did not refuse an absent version"; exit 1; }
           echo "✓ notes refused an absent version"
 
+  # changelog `notes` mode with a selection: the groups named in full, the marked
+  # entries of every other group whole, the rest counted and linked. The fixture
+  # holds an entry with a continuation line, a blank line and a sub-item, a marker
+  # in a sub-item, a group note, a group that keeps nothing and a name of a group
+  # the section does not have.
+  selftest-changelog-selection:
+    name: exercise the changelog notes selection
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: stage a changelog and the body its selection renders
+        run: |
+          set -euo pipefail
+          mkdir -p ns
+          cat > ns/CHANGELOG.md <<'EOF'
+          # Changelog
+
+          ## [2.0.0] - 2026-01-01
+
+          A preamble paragraph that every rendering keeps.
+
+          ### Security
+
+          - A security fix.
+          - Another security fix
+            with a continuation line.
+
+          ### Added
+
+          *A note on the additions.*
+
+          - An unmarked addition.
+          - **Breaking:** a marked addition
+            with a continuation line,
+
+            a paragraph inside the entry,
+            - and a sub-item.
+          - A second unmarked addition.
+
+          ### Fixed
+
+          - An unmarked fix.
+            - With a sub-item.
+
+          ### Changed
+
+          - A change whose sub-item is marked.
+            - **Breaking:** the marked sub-item.
+
+          [2.0.0]: https://example.invalid/x/releases/tag/v2.0.0
+          EOF
+          cat > ns/expected.md <<'EOF'
+          A preamble paragraph that every rendering keeps.
+
+          ### Security
+
+          - A security fix.
+          - Another security fix
+            with a continuation line.
+
+          ### Added
+
+          *A note on the additions.*
+
+          - **Breaking:** a marked addition
+            with a continuation line,
+
+            a paragraph inside the entry,
+            - and a sub-item.
+
+          ### Changed
+
+          - A change whose sub-item is marked.
+            - **Breaking:** the marked sub-item.
+
+          These notes leave out 3 of 7 entries; [the changelog](https://example.invalid/x/blob/v2.0.0/CHANGELOG.md) holds every entry.
+          EOF
+      - name: render the selected notes as Markdown
+        uses: ./.github/actions/changelog
+        with:
+          mode: notes
+          format: markdown
+          version: "2.0.0"
+          out: selected.md
+          working-directory: ns
+          notes-full-groups: " security , Deprecated"
+          notes-full-marker: "**Breaking:**"
+          notes-rest-url: https://example.invalid/x/blob/v2.0.0/CHANGELOG.md
+      - name: assert the selection, entry by entry
+        run: |
+          set -euo pipefail
+          out=ns/selected.md
+          grep -qx 'A preamble paragraph that every rendering keeps.' "$out" || { echo "::error::the preamble was dropped"; exit 1; }
+          grep -qx -- '- Another security fix' "$out" || { echo "::error::the group named in full lost an entry"; exit 1; }
+          grep -qx '  - and a sub-item.' "$out" || { echo "::error::the marked entry lost its sub-item"; exit 1; }
+          grep -qx '  a paragraph inside the entry,' "$out" || { echo "::error::the marked entry was cut at its blank line"; exit 1; }
+          grep -qx '  - \*\*Breaking:\*\* the marked sub-item.' "$out" || { echo "::error::an entry marked in its sub-item was left out"; exit 1; }
+          grep -q 'unmarked addition' "$out" && { echo "::error::an unmarked entry of a group not named in full was kept"; exit 1; }
+          grep -qx '### Fixed' "$out" && { echo "::error::a group that keeps no entry kept its heading"; exit 1; }
+          grep -qx '\*A note on the additions.\*' "$out" || { echo "::error::the note of a shown group was dropped"; exit 1; }
+          [ "$(tail -n 1 "$out")" = "These notes leave out 3 of 7 entries; [the changelog](https://example.invalid/x/blob/v2.0.0/CHANGELOG.md) holds every entry." ] \
+            || { echo "::error::the closing paragraph is not the count and the URL"; exit 1; }
+          diff -u ns/expected.md "$out" || { echo "::error::the selected notes differ from the expected body"; exit 1; }
+          echo "✓ the selection kept the named group, the marked entries whole and the preamble, and counted the rest"
+      - name: render the selected notes as plain text
+        uses: ./.github/actions/changelog
+        with:
+          mode: notes
+          version: "2.0.0"
+          title: "v2.0.0"
+          out: selected.txt
+          working-directory: ns
+          notes-full-groups: Security
+          notes-full-marker: "**Breaking:**"
+          notes-rest-url: https://example.invalid/x/blob/v2.0.0/CHANGELOG.md
+      - name: assert the plain selection
+        run: |
+          set -euo pipefail
+          out=ns/selected.txt
+          [ "$(head -1 "$out")" = "v2.0.0" ] || { echo "::error::subject line is not the title"; exit 1; }
+          grep -qx -- '- Breaking: a marked addition' "$out" || { echo "::error::the marked entry was not kept in plain text"; exit 1; }
+          grep -qx 'Fixed:' "$out" && { echo "::error::a group that keeps no entry kept its heading"; exit 1; }
+          [ "$(tail -n 1 "$out")" = "These notes leave out 3 of 7 entries; the changelog holds every entry: https://example.invalid/x/blob/v2.0.0/CHANGELOG.md" ] \
+            || { echo "::error::the plain closing paragraph is not the count and the URL"; exit 1; }
+          echo "✓ the selection applies to the plain rendering"
+      - name: render the notes whole
+        uses: ./.github/actions/changelog
+        with:
+          mode: notes
+          format: markdown
+          version: "2.0.0"
+          out: whole.md
+          working-directory: ns
+      - name: render a selection that leaves nothing out
+        uses: ./.github/actions/changelog
+        with:
+          mode: notes
+          format: markdown
+          version: "2.0.0"
+          out: everything.md
+          working-directory: ns
+          notes-full-groups: Security, Added, Fixed, Changed
+          notes-rest-url: https://example.invalid/x/blob/v2.0.0/CHANGELOG.md
+      - name: assert a selection that leaves nothing out is the whole section
+        run: |
+          set -euo pipefail
+          diff -u ns/whole.md ns/everything.md || { echo "::error::a selection of every group differs from the whole section"; exit 1; }
+          echo "✓ a selection of every group renders the whole section, with no closing paragraph"
+      - name: stage a section with groups of notes alone, an ordered list behind a note, and Windows line endings
+        run: |
+          set -euo pipefail
+          mkdir -p ns-notes ns-crlf
+          cat > ns-notes/CHANGELOG.md <<'EOF'
+          # Changelog
+
+          ## [3.0.0] - 2026-02-01
+
+          ### Security
+
+          - A security fix.
+
+          ### Deprecated
+
+          The configuration file moved; read the guide before upgrading.
+
+          ````text
+          ```
+          - a line inside the fence, which is no entry
+          ```
+          ````
+
+          ### Changed
+
+          **Breaking:** the defaults change together; this paragraph is a note.
+
+          - An unmarked change.
+
+          ### Added
+
+          Steps to take:
+          1. An unmarked first step.
+          2. A marked second step. **Breaking:**
+
+          ### Fixed
+
+          - A marked fix. **Breaking:**
+          - An unmarked fix.
+
+          ### Removed
+
+          - An unmarked removal.
+
+          [3.0.0]: https://example.invalid/x/releases/tag/v3.0.0
+          EOF
+          cat > ns-notes/expected.md <<'EOF'
+          ### Security
+
+          - A security fix.
+
+          ### Deprecated
+
+          The configuration file moved; read the guide before upgrading.
+
+          ````text
+          ```
+          - a line inside the fence, which is no entry
+          ```
+          ````
+
+          ### Changed
+
+          **Breaking:** the defaults change together; this paragraph is a note.
+
+          ### Added
+
+          Steps to take:
+
+          2. A marked second step. **Breaking:**
+
+          ### Fixed
+
+          - A marked fix. **Breaking:**
+
+          These notes leave out 4 of 7 entries; [the changelog](https://example.invalid/x/blob/v3.0.0/CHANGELOG.md) holds every entry.
+          EOF
+          printf '%s\n' '# Changelog' '' '## [2.0.0] - 2026-01-01' '' '### Fixed' '' '- An unmarked fix.' '- **Breaking:** a marked fix.' '' \
+            '### Security' '' '- A security fix.' '' '' '## [1.0.0] - 2025-01-01' '' '- The first release.' | sed 's/$/\r/' > ns-crlf/CHANGELOG.md
+          printf '%s\n' '### Fixed' '' '- **Breaking:** a marked fix.' '' '### Security' '' '- A security fix.' '' \
+            'These notes leave out 1 of 3 entries; [the changelog](https://example.invalid/x/blob/v2.0.0/CHANGELOG.md) holds every entry.' > ns-crlf/expected.md
+      - name: render the selected notes of groups of notes alone
+        uses: ./.github/actions/changelog
+        with:
+          mode: notes
+          format: markdown
+          version: "3.0.0"
+          out: selected.md
+          working-directory: ns-notes
+          notes-full-groups: Security
+          notes-full-marker: "**Breaking:**"
+          notes-rest-url: https://example.invalid/x/blob/v3.0.0/CHANGELOG.md
+      - name: assert that the selection leaves out entries, and the heading of a group not named in notes-full-groups that it leaves with neither a note nor a kept entry, and keeps every note
+        run: |
+          set -euo pipefail
+          out=ns-notes/selected.md
+          grep -qx 'The configuration file moved; read the guide before upgrading.' "$out" || { echo "::error::a group of notes alone was dropped"; exit 1; }
+          grep -qx -- '- a line inside the fence, which is no entry' "$out" || { echo "::error::a fence of four backticks closed at a run of three"; exit 1; }
+          grep -qx '\*\*Breaking:\*\* the defaults change together; this paragraph is a note.' "$out" || { echo "::error::a note that holds the marker was dropped with its group"; exit 1; }
+          grep -A1 -x 'Steps to take:' "$out" | tail -n 1 | grep -qx '' || { echo "::error::a kept ordered item joins the note in front of it"; exit 1; }
+          if [ "$(tail -n 2 "$out" | head -n 1)" != "" ] || [ "$(tail -n 3 "$out" | head -n 1)" = "" ]; then
+            echo "::error::the closing paragraph does not follow the body after exactly one blank line"; exit 1
+          fi
+          diff -u ns-notes/expected.md "$out" || { echo "::error::the selected notes differ from the expected body"; exit 1; }
+          echo "✓ the selection keeps every note under its group's heading, sets a kept item apart from a note, and leaves one blank line in front of the closing paragraph"
+      - name: render the selected notes of a changelog with Windows line endings
+        uses: ./.github/actions/changelog
+        with:
+          mode: notes
+          format: markdown
+          version: "2.0.0"
+          out: selected.md
+          working-directory: ns-crlf
+          notes-full-groups: Security
+          notes-full-marker: "**Breaking:**"
+          notes-rest-url: https://example.invalid/x/blob/v2.0.0/CHANGELOG.md
+      - name: assert the selection of a changelog with Windows line endings
+        run: |
+          set -euo pipefail
+          out=ns-crlf/selected.md
+          grep -qx -- $'- A security fix.\r' "$out" || { echo "::error::the group named in full lost its entry, or its line ending"; exit 1; }
+          tr -d '\r' < "$out" | diff -u ns-crlf/expected.md - || { echo "::error::the selected notes differ from the expected body"; exit 1; }
+          echo "✓ a changelog with Windows line endings is selected as one with Unix line endings, its lines printed as authored"
+      - name: stage a section with fences of both characters, a tight list, thematic breaks beside list items that look like them, a group of one indented line and an empty group named in full
+        run: |
+          set -euo pipefail
+          mkdir -p ns-rules
+          cat > ns-rules/CHANGELOG.md <<'EOF'
+          # Changelog
+
+          ## [4.0.0] - 2026-03-01
+
+          ### Changed
+
+          ~~~
+          - a first line inside the tilde fence, which is no entry
+          ```
+          - a second line inside the tilde fence, which is no entry
+          ``` text
+          ~~~
+
+          ```
+          ~~~
+          ``` text
+          - a line inside the backtick fence, which is no entry
+          ```
+
+          ``
+
+          - An unmarked change.
+
+          - - -
+
+          * * *
+
+          -	-	-
+
+          - A second unmarked change.
+
+          - --quiet keeps the banner off, an unmarked change.
+
+          - -
+
+          + + +
+
+          ### Fixed
+
+          - A marked fix. **Breaking:**
+          - An unmarked fix.
+          - A second marked fix. **Breaking:**
+
+          ### Removed
+
+              An indented line, the only line of its group.
+
+          ### Deprecated
+
+          ### Security
+
+          - A security fix.
+
+          [4.0.0]: https://example.invalid/x/releases/tag/v4.0.0
+          EOF
+          cat > ns-rules/expected.md <<'EOF'
+          ### Changed
+
+          ~~~
+          - a first line inside the tilde fence, which is no entry
+          ```
+          - a second line inside the tilde fence, which is no entry
+          ``` text
+          ~~~
+
+          ```
+          ~~~
+          ``` text
+          - a line inside the backtick fence, which is no entry
+          ```
+
+          ``
+
+          - - -
+
+          * * *
+
+          -	-	-
+
+          ### Fixed
+
+          - A marked fix. **Breaking:**
+          - A second marked fix. **Breaking:**
+
+          ### Removed
+
+              An indented line, the only line of its group.
+
+          ### Deprecated
+
+          ### Security
+
+          - A security fix.
+
+          These notes leave out 6 of 9 entries; [the changelog](https://example.invalid/x/blob/v4.0.0/CHANGELOG.md) holds every entry.
+          EOF
+      - name: render the selected notes of fences, a tight list, thematic breaks, an indented note and an empty group named in full
+        uses: ./.github/actions/changelog
+        with:
+          mode: notes
+          format: markdown
+          version: "4.0.0"
+          out: selected.md
+          working-directory: ns-rules
+          notes-full-groups: Security, Deprecated
+          notes-full-marker: "**Breaking:**"
+          notes-rest-url: https://example.invalid/x/blob/v4.0.0/CHANGELOG.md
+      - name: assert the fences, the tight list, the thematic breaks, the indented note and the empty group named in full
+        run: |
+          set -euo pipefail
+          out=ns-rules/selected.md
+          grep -qx -- '- a first line inside the tilde fence, which is no entry' "$out" || { echo "::error::a tilde fence did not open"; exit 1; }
+          grep -qx -- '- a second line inside the tilde fence, which is no entry' "$out" || { echo "::error::a backtick fence line closed a tilde fence"; exit 1; }
+          grep -qx -- '- a line inside the backtick fence, which is no entry' "$out" || { echo "::error::a backtick run followed by text closed a fence"; exit 1; }
+          grep -qx -- '- - -' "$out" || { echo "::error::a thematic break of hyphens was taken for an entry"; exit 1; }
+          grep -qx '\* \* \*' "$out" || { echo "::error::a thematic break of asterisks was taken for an entry"; exit 1; }
+          grep -qx -- $'-\t-\t-' "$out" || { echo "::error::a thematic break with tabs between its marks was taken for an entry"; exit 1; }
+          grep -q -- '--quiet' "$out" && { echo "::error::an entry whose text begins with two hyphens was taken for a thematic break"; exit 1; }
+          grep -qx -- '- -' "$out" && { echo "::error::a list item of two hyphens was taken for a thematic break"; exit 1; }
+          grep -qx '+ + +' "$out" && { echo "::error::a list item of three plus signs was taken for a thematic break"; exit 1; }
+          grep -A1 -x -- '- A marked fix. \*\*Breaking:\*\*' "$out" | tail -n 1 | grep -qx -- '- A second marked fix. \*\*Breaking:\*\*' \
+            || { echo "::error::a tight list lost its tightness where an entry was left out"; exit 1; }
+          grep -qx '### Removed' "$out" || { echo "::error::a group whose only line is indented was dropped"; exit 1; }
+          grep -qx '### Deprecated' "$out" || { echo "::error::an empty group named in full lost its heading"; exit 1; }
+          diff -u ns-rules/expected.md "$out" || { echo "::error::the selected notes differ from the expected body"; exit 1; }
+          echo "✓ fences close at column 0 on a run of their own character, a tight list stays tight, a thematic break is a note and a list item that looks like one is an entry, an indented line is a note, and an empty group named in full keeps its heading"
+      - name: render the selected notes as plain text with a URL that holds Markdown characters
+        uses: ./.github/actions/changelog
+        with:
+          mode: notes
+          version: "2.0.0"
+          out: selected-url.txt
+          working-directory: ns
+          notes-full-groups: Security
+          notes-rest-url: "https://example.invalid/x/**v2**/`CHANGELOG`.md"
+      - name: assert that the URL reaches the plain text byte for byte
+        run: |
+          set -euo pipefail
+          [ "$(tail -n 1 ns/selected-url.txt)" = "These notes leave out 5 of 7 entries; the changelog holds every entry: https://example.invalid/x/**v2**/\`CHANGELOG\`.md" ] \
+            || { echo "::error::the plain closing paragraph changed the URL: $(tail -n 1 ns/selected-url.txt)"; exit 1; }
+          echo "✓ the plain closing paragraph carries the URL as given"
+      - name: notes refuses a selection without notes-rest-url (negative control)
+        id: sel_no_url
+        continue-on-error: true
+        uses: ./.github/actions/changelog
+        with:
+          mode: notes
+          format: markdown
+          version: "2.0.0"
+          out: refused.md
+          working-directory: ns
+          notes-full-marker: "**Breaking:**"
+      - name: notes refuses notes-rest-url without a selection (negative control)
+        id: url_alone
+        continue-on-error: true
+        uses: ./.github/actions/changelog
+        with:
+          mode: notes
+          format: markdown
+          version: "2.0.0"
+          out: refused.md
+          working-directory: ns
+          notes-rest-url: https://example.invalid/x/blob/v2.0.0/CHANGELOG.md
+      - name: stage an entry continued without indentation
+        run: |
+          set -euo pipefail
+          mkdir -p ns-lazy
+          printf '# Changelog\n\n## [2.0.0] - 2026-01-01\n\n### Fixed\n\n- An entry whose second line\nis not indented.\n' > ns-lazy/CHANGELOG.md
+      - name: notes refuses an entry continued without indentation (negative control)
+        id: sel_lazy
+        continue-on-error: true
+        uses: ./.github/actions/changelog
+        with:
+          mode: notes
+          format: markdown
+          version: "2.0.0"
+          working-directory: ns-lazy
+          notes-full-marker: "**Breaking:**"
+          notes-rest-url: https://example.invalid/x/blob/v2.0.0/CHANGELOG.md
+      - name: notes refuses a malformed selection and a thematic break directly behind an entry with their messages, and names absent groups in order
+        run: |
+          set -euo pipefail
+          action="$GITHUB_WORKSPACE/.github/actions/changelog"
+          log="$RUNNER_TEMP/selection.log"
+          notes() {
+            (cd ns && env GITHUB_ACTION_PATH="$action" INPUT_MODE=notes INPUT_FORMAT=markdown INPUT_VERSION=2.0.0 INPUT_OUT=direct.md "$@" bash "$action/changelog.sh") > "$log" 2>&1
+          }
+          refused() {
+            local want="$1"; shift
+            if notes "$@"; then echo "::error::notes accepted a malformed selection ($*)"; exit 1; fi
+            grep -qF -- "$want" "$log" || { cat "$log"; echo "::error::the refusal does not say: $want"; exit 1; }
+            test ! -e ns/direct.md || { echo "::error::a refused selection wrote notes"; exit 1; }
+          }
+          url=https://example.invalid/x/blob/v2.0.0/CHANGELOG.md
+          refused "::error::notes-rest-url must be an http(s) URL" INPUT_NOTES_FULL_GROUPS=Security INPUT_NOTES_REST_URL=ftp://example.invalid/x/CHANGELOG.md
+          refused "::error::notes-full-marker must be one line of text" INPUT_NOTES_FULL_MARKER=$'**Breaking:**\nmore' INPUT_NOTES_REST_URL="$url"
+          refused "::error::notes-full-groups holds an empty name" INPUT_NOTES_FULL_GROUPS='Security,,Fixed' INPUT_NOTES_REST_URL="$url"
+          mkdir -p ns-break
+          printf '%s\n' '# Changelog' '' '## [2.0.0] - 2026-01-01' '' '### Fixed' '' '- A fix.' '- - -' > ns-break/CHANGELOG.md
+          refused "::error::line 8 of the changelog stands at column 0 directly behind a line of an entry; a paragraph line there can continue the entry in Markdown, while a fence, a block quote, most HTML blocks or a thematic break end it" \
+            INPUT_CHANGELOG=../ns-break/CHANGELOG.md INPUT_NOTES_FULL_MARKER="**Breaking:**" INPUT_NOTES_REST_URL="$url"
+          notes INPUT_NOTES_FULL_GROUPS='Removed, security, Deprecated, removed' INPUT_NOTES_REST_URL="$url" \
+            || { cat "$log"; echo "::error::notes failed on a selection that names absent groups"; exit 1; }
+          notices="$(grep '^::notice::' "$log" || true)"
+          [ "$notices" = "::notice::notes-full-groups names Removed, a group this section does not have"$'\n'"::notice::notes-full-groups names Deprecated, a group this section does not have" ] \
+            || { cat "$log"; echo "::error::the notices for absent groups are not one per name in the order given"; exit 1; }
+          echo "✓ notes refuses a malformed URL, a marker of two lines, an empty group name and a thematic break directly behind an entry with their messages, and names absent groups once each and in order"
+      - name: assert the refusals
+        run: |
+          set -euo pipefail
+          [ "${{ steps.sel_no_url.outcome }}" = "failure" ] || { echo "::error::a selection without notes-rest-url was not refused"; exit 1; }
+          [ "${{ steps.url_alone.outcome }}" = "failure" ] || { echo "::error::notes-rest-url without a selection was not refused"; exit 1; }
+          [ "${{ steps.sel_lazy.outcome }}" = "failure" ] || { echo "::error::an entry continued without indentation was not refused"; exit 1; }
+          test ! -e ns/refused.md || { echo "::error::a refused selection wrote notes"; exit 1; }
+          echo "✓ the selection refusals hold"
+
   selftest-cut-release:
     name: exercise the cut-release action
     runs-on: ubuntu-latest

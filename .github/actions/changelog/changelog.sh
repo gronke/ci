@@ -15,6 +15,10 @@
 #   INPUT_BASELINE_VERSION  check: version the crate must exceed (else the greatest release
 #                           tag, pre-releases included, by SemVer precedence)
 #   INPUT_DATE              cut: date stamped on the released section (else today, UTC)
+#   INPUT_NOTES_FULL_GROUPS notes: comma-separated group names the notes carry whole
+#   INPUT_NOTES_FULL_MARKER notes: literal text; an entry holding it is carried whole
+#   INPUT_NOTES_REST_URL    notes: where the entries the notes leave out are read;
+#                           required with either of the two above, refused without them
 set -euo pipefail
 
 source "$GITHUB_ACTION_PATH/../_lib/crate-version.sh"
@@ -40,6 +44,253 @@ fi
 # section heading or the link-definition block.
 unreleased_body() {
   awk '/^## \[Unreleased\]/{grab=1; next} /^## /{grab=0} /^\[[^]]+\]: /{grab=0} grab' "$CHANGELOG"
+}
+
+# --- the selection -------------------------------------------------------------
+# notes-full-groups, notes-full-marker and notes-rest-url select what the notes
+# carry of a section; with all three blank the section is rendered whole.
+#
+# A section is read as follows. Every line from its heading to the next `## `
+# heading or the link-definition block belongs to exactly one of these:
+#   preamble   every line in front of the first `### ` heading; always kept whole.
+#   heading    a `### <group>` line at column 0; it opens a group, which runs to
+#              the next such line or the end of the section.
+#   entry      a top-level list item of a group: a line at column 0 that starts
+#              with `-`, `*` or `+`, or with a number and `.` or `)`, followed by a
+#              blank or the end of the line, together with every following line
+#              that is indented by a space or a tab (continuation lines, sub-items,
+#              indented code), and with the blank lines between two of those. The
+#              entry ends before the first other line at column 0, and before blank
+#              lines that no indented line follows. A line at column 0 that CommonMark
+#              reads as a thematic break, such as `- - -` or `* * *` (three or more
+#              hyphens, or three or more asterisks, with blanks between and behind
+#              them at most), is a note and no entry.
+#   note       any other non-blank line of a group, for example an emphasised
+#              paragraph between the heading and the list, or a `####` sub-heading;
+#              a fence at column 0 (three or more backticks or tildes) makes every
+#              line up to its closing fence part of the note, and the closing fence
+#              is a run at column 0 of the same character at least as long, followed
+#              by blanks at most.
+#   separator  a blank line of a group outside an entry.
+# Inside a fence that opens at column 0 in the preamble or in a note, a line is
+# neither a heading nor an entry.
+# A line is classified with a trailing carriage return taken off, so a changelog
+# with Windows line endings reads as one with Unix line endings; every line is
+# printed as authored.
+# A non-blank line at column 0 that directly follows a line of an entry and is
+# neither a list item nor a heading is refused with its line number. A paragraph
+# line there can continue the entry in Markdown, while a fence, a block quote,
+# most HTML blocks or a thematic break end it, and the selection cannot tell for
+# every renderer which reading holds; indenting the line or setting a blank line
+# in front of it settles it.
+#
+# An entry is kept when its group is named in notes-full-groups, or when any of
+# its lines holds notes-full-marker as literal text, inside a code span and in a
+# sub-item too; a kept entry is rendered with all of its lines. The selection
+# leaves out entries, and the heading of a group not named in notes-full-groups
+# that it leaves with neither a note nor a kept entry; every note stays, so the
+# closing paragraph's count is the whole of what is missing. A group named in
+# notes-full-groups is rendered whole, as authored, and any other group is
+# rendered with its heading, its notes and its kept entries, so a group shows
+# wherever it has a note or a kept entry. A left-out entry goes with the
+# separators around it, and two kept lines that left-out entries stood between
+# are set apart by the longest run of separators among them; where left-out
+# entries stood between a note and a kept entry with no separator, one blank line
+# sets them apart, so that the entry does not join the note's paragraph.
+# Group names compare case-insensitively after the blanks around them are
+# trimmed. A name the section has no group for draws a notice, in the order the
+# names are given, and no error, since a release without, say, security entries
+# is normal.
+# When entries are left out, a closing paragraph gives their number and the rest
+# URL, after one blank line; when none is, the paragraph is left out, since the
+# notes then hold every entry and every note of the section.
+SEL_GROUPS="${INPUT_NOTES_FULL_GROUPS:-}"
+SEL_MARKER="${INPUT_NOTES_FULL_MARKER:-}"
+SEL_URL="${INPUT_NOTES_REST_URL:-}"
+[ -n "${SEL_GROUPS//[[:space:]]/}" ] || SEL_GROUPS=""
+[ -n "${SEL_MARKER//[[:space:]]/}" ] || SEL_MARKER=""
+[ -n "${SEL_URL//[[:space:]]/}" ] || SEL_URL=""
+SELECTING=false
+[ -z "$SEL_GROUPS$SEL_MARKER" ] || SELECTING=true
+
+# Refuses a selection that cannot be rendered as stated.
+validate_selection() {
+  if [ "$SELECTING" = true ] && [ -z "$SEL_URL" ]; then
+    echo "::error::notes-full-groups or notes-full-marker leave entries out, so notes-rest-url must say where they are read"
+    exit 1
+  fi
+  if [ "$SELECTING" = false ] && [ -n "$SEL_URL" ]; then
+    echo "::error::notes-rest-url is set, but neither notes-full-groups nor notes-full-marker selects anything; set one of them or drop the URL"
+    exit 1
+  fi
+  [ "$SELECTING" = true ] || return 0
+  if ! [[ "$SEL_URL" =~ ^https?://[^[:space:]\<\>\(\)]+$ ]]; then
+    echo "::error::notes-rest-url must be an http(s) URL without blanks, angle brackets or parentheses (got '$SEL_URL')"
+    exit 1
+  fi
+  if [[ "$SEL_MARKER" == *$'\n'* ]]; then
+    echo "::error::notes-full-marker must be one line of text"
+    exit 1
+  fi
+  if [ -n "$SEL_GROUPS" ]; then
+    local name
+    local -a names
+    IFS=',' read -r -a names <<<"$SEL_GROUPS,"
+    for name in "${names[@]}"; do
+      if [ -z "${name//[[:space:]]/}" ]; then
+        echo "::error::notes-full-groups holds an empty name (got '$SEL_GROUPS'); separate group names by single commas"
+        exit 1
+      fi
+    done
+  fi
+}
+
+# Applies the selection to a section body on stdin, as the comment above
+# describes; SEL_OFFSET ($1) is the file line of the section heading, for the
+# line numbers in a refusal. The first line of the output holds the number of
+# left-out entries and the number of all entries; the selected body follows,
+# without leading and trailing blank lines. Diagnostics go to stderr as
+# workflow commands.
+select_entries() {
+  SEL_GROUPS="$SEL_GROUPS" SEL_MARKER="$SEL_MARKER" SEL_OFFSET="$1" awk '
+    function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+    function blank(s) { return s ~ /^[ \t\r]*$/ }
+    function rule(s) { return s ~ /^-[ \t]*-[ \t]*-[- \t]*$/ || s ~ /^\*[ \t]*\*[ \t]*\*[* \t]*$/ }
+    function item(s) { return s ~ /^([-*+]|[0-9]+[.)])([ \t]|$)/ && !rule(s) }
+    function fencerun(s,   c, n) {
+      c = substr(s, 1, 1)
+      if (c != "`" && c != "~") return 0
+      for (n = 1; substr(s, n + 1, 1) == c; n++) ;
+      return n >= 3 ? n : 0
+    }
+    function emit(s) { out[++o] = s }
+    BEGIN {
+      n = split(ENVIRON["SEL_GROUPS"], names, ",")
+      for (i = 1; i <= n; i++) {
+        name = trim(names[i])
+        if (name != "" && !(tolower(name) in full)) { full[tolower(name)] = 1; asked[++asks] = name }
+      }
+      marker = ENVIRON["SEL_MARKER"]
+    }
+    { line[NR] = $0; s = $0; sub(/\r$/, "", s); bare[NR] = s }
+    END {
+      groups = 0; entries = 0; inentry = 0; fence = 0; fc = ""; pending = 0
+      for (i = 1; i <= NR; i++) {
+        s = bare[i]
+        grp[i] = groups
+        if (fence) {
+          kind[i] = groups ? "note" : "preamble"
+          if (substr(s, 1, 1) == fc && fencerun(s) >= fence && s ~ /^(`+|~+)[ \t]*$/) fence = 0
+          continue
+        }
+        if (s ~ /^### /) {
+          for (; pending > 0; pending--) kind[i - pending] = "separator"
+          groups++; grp[i] = groups; kind[i] = "heading"; head[groups] = i; inentry = 0
+          name = substr(s, 5); sub(/[ \t]+#+[ \t]*$/, "", name); name = tolower(trim(name))
+          gname[groups] = name; present[name] = 1
+          continue
+        }
+        if (groups == 0) { kind[i] = "preamble"; if (fence = fencerun(s)) fc = substr(s, 1, 1); continue }
+        if (blank(s)) { pending++; continue }
+        if (s ~ /^[ \t]/) {
+          for (; pending > 0; pending--) {
+            kind[i - pending] = inentry ? "entry" : "separator"
+            if (inentry) ent[i - pending] = entries
+          }
+          if (inentry) { kind[i] = "entry"; ent[i] = entries } else { kind[i] = "note"; noted[groups] = 1 }
+          continue
+        }
+        if (inentry && pending == 0 && !item(s) && s !~ /^#+([ \t]|$)/) {
+          printf "::error::line %d of the changelog stands at column 0 directly behind a line of an entry; a paragraph line there can continue the entry in Markdown, while a fence, a block quote, most HTML blocks or a thematic break end it, and the selection cannot tell for every renderer which reading holds; indent the line, or set a blank line in front of it\n", ENVIRON["SEL_OFFSET"] + i > "/dev/stderr"
+          exit 2
+        }
+        for (; pending > 0; pending--) kind[i - pending] = "separator"
+        if (item(s)) {
+          entries++; inentry = 1; kind[i] = "entry"; ent[i] = entries; egrp[entries] = groups
+        } else {
+          inentry = 0; kind[i] = "note"; noted[groups] = 1
+          if (fence = fencerun(s)) fc = substr(s, 1, 1)
+        }
+      }
+      for (; pending > 0; pending--) kind[NR + 1 - pending] = "separator"
+      for (i = 1; i <= NR; i++)
+        if (kind[i] == "entry" && marker != "" && index(line[i], marker) > 0) marked[ent[i]] = 1
+      kept = 0
+      for (e = 1; e <= entries; e++) {
+        keep[e] = (gname[egrp[e]] in full) || (e in marked)
+        if (keep[e]) { kept++; gkept[egrp[e]]++ }
+      }
+      for (k = 1; k <= asks; k++)
+        if (!(tolower(asked[k]) in present))
+          printf "::notice::notes-full-groups names %s, a group this section does not have\n", asked[k] > "/dev/stderr"
+      for (i = 1; i <= (groups ? head[1] - 1 : NR); i++) emit(line[i])
+      for (g = 1; g <= groups; g++) {
+        last = (g < groups) ? head[g + 1] - 1 : NR
+        if (gname[g] in full) {
+          for (i = head[g]; i <= last; i++) emit(line[i])
+          continue
+        }
+        if (!(g in gkept) && !(g in noted)) continue
+        emit(line[head[g]])
+        emit("")
+        started = 0; run = 0; gap = 0; dropped = 0; prev = ""
+        for (i = head[g] + 1; i <= last; i++) {
+          if (kind[i] == "separator") { run++; continue }
+          if (run > gap) gap = run
+          run = 0
+          if (kind[i] == "entry" && !keep[ent[i]]) { dropped = 1; continue }
+          if (started && gap == 0 && dropped && prev == "note" && kind[i] == "entry") gap = 1
+          if (started) for (; gap > 0; gap--) emit("")
+          gap = 0; dropped = 0; started = 1; prev = kind[i]
+          emit(line[i])
+        }
+        if (run > gap) gap = run
+        for (; gap > 0; gap--) emit("")
+      }
+      for (b = 1; b <= o && blank(out[b]); b++) ;
+      while (o > b && blank(out[o])) o--
+      printf "%d %d\n", entries - kept, entries
+      for (i = b; i <= o; i++) print out[i]
+    }'
+}
+
+# The body of the section under heading $1 (`## [X.Y.Z]` or `## [Unreleased]`),
+# rendered in format $2 with the selection applied, into RENDERED: the heading and
+# the link block excluded, leading and trailing blank lines trimmed, no title.
+#   plain: de-Markdowned for a plain-text git tag message: ** and backticks
+#     dropped, ### Group -> Group:, single * / _ and the wrapping left alone.
+#     This is the text that lands in git history.
+#   markdown: the section as authored, for the GitHub release body; GFM renders
+#     it, and inline code keeps @tokens (e.g. `@import`, `@v0`) from autolinking
+#     as bogus @mentions.
+# The closing paragraph of a selection is set behind the plain step, so that the
+# rest URL reaches the plain text byte for byte.
+render_section() {
+  local heading="$1" format="$2" body offset selected left=0 total=0 closing
+  body="$(awk -v h="$heading" 'index($0, h) == 1 {grab=1; next} /^## /{grab=0} /^\[[^]]+\]: /{grab=0} grab' "$CHANGELOG")"
+  if [ "$SELECTING" = true ]; then
+    offset="$(awk -v h="$heading" 'index($0, h) == 1 {print NR; exit}' "$CHANGELOG")"
+    { selected="$(printf '%s\n' "$body" | select_entries "$offset" 2>&3)"; } 3>&1
+    read -r left total <<<"${selected%%$'\n'*}"
+    body=""
+    [[ "$selected" != *$'\n'* ]] || body="${selected#*$'\n'}"
+  fi
+  if [ "$format" = plain ]; then
+    body="$(printf '%s\n' "$body" | sed -E 's/`//g; s/\*\*//g; s/^### (.+)/\1:/')"
+  fi
+  RENDERED="$(printf '%s\n' "$body" | awk 'NF && !first {first=NR} NF{last=NR} {line[NR]=$0} END{for (i = first; i <= last; i++) print line[i]}')"
+  if [ "$left" -gt 0 ]; then
+    if [ "$format" = plain ]; then
+      closing="These notes leave out $left of $total entries; the changelog holds every entry: $SEL_URL"
+    else
+      closing="These notes leave out $left of $total entries; [the changelog]($SEL_URL) holds every entry."
+    fi
+    if [ -n "$RENDERED" ]; then
+      RENDERED="$RENDERED"$'\n\n'"$closing"
+    else
+      RENDERED="$closing"
+    fi
+  fi
 }
 
 # SemVer precedence (semver_gt from _lib) decides order; the numeric components
@@ -192,25 +443,15 @@ case "${INPUT_MODE:-}" in
       echo "::error::no [$VERSION] section in $CHANGELOG"
       exit 1
     fi
-    # The [VERSION] section body, heading and link block excluded, like
-    # unreleased_body. Two renderings, selected by INPUT_FORMAT:
-    #   plain (default): de-Markdowned for a plain-text git tag message: ** and
-    #     backticks dropped, ### Group -> Group:, single * / _ and the wrapping left
-    #     alone. This is the text that lands in git history.
-    #   markdown: the section as authored, for the GitHub release body; GFM renders
-    #     it, and inline code keeps @tokens (e.g. `@import`, `@v0`) from autolinking
-    #     as bogus @mentions.
-    # The trailing awk trims leading and trailing blank lines either way.
+    validate_selection
+    # Two renderings, selected by INPUT_FORMAT; render_section describes both.
     FORMAT="${INPUT_FORMAT:-plain}"
     case "$FORMAT" in
       markdown | plain) ;;
       *) echo "::error::notes format must be 'markdown' or 'plain' (got '$FORMAT')"; exit 1 ;;
     esac
-    body="$(awk -v h="## [$VERSION]" 'index($0, h) == 1 {grab=1; next} /^## /{grab=0} /^\[[^]]+\]: /{grab=0} grab' "$CHANGELOG")"
-    if [ "$FORMAT" = plain ]; then
-      body="$(printf '%s\n' "$body" | sed -E 's/`//g; s/\*\*//g; s/^### (.+)/\1:/')"
-    fi
-    SECTION="$(printf '%s\n' "$body" | awk 'NF && !first {first=NR} NF{last=NR} {line[NR]=$0} END{for (i = first; i <= last; i++) print line[i]}')"
+    render_section "## [$VERSION]" "$FORMAT"
+    SECTION="$RENDERED"
     if [ -z "${SECTION//[[:space:]]/}" ]; then
       echo "::error::rendered notes for $VERSION are empty"
       exit 1

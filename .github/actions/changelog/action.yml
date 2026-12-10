@@ -40,6 +40,22 @@ inputs:
       inline code stops @tokens (e.g. `@import`) autolinking as @mentions.
     required: false
     default: "plain"
+  notes-full-groups:
+    description: >-
+      notes: comma-separated group names (the text of a `### <group>` heading) whose entries the notes carry whole, for example `Security, Removed`; compared case-insensitively after the blanks around them are trimmed.
+      Empty with notes-full-marker empty renders the section whole; either needs notes-rest-url.
+    required: false
+    default: ""
+  notes-full-marker:
+    description: >-
+      notes: literal text, for example `**Breaking:**`; an entry that holds it in any of its lines is carried whole, whatever its group.
+    required: false
+    default: ""
+  notes-rest-url:
+    description: >-
+      notes: the URL where the entries the notes leave out are read, for example the changelog at the release tag; required with notes-full-groups or notes-full-marker, refused without them.
+    required: false
+    default: ""
   baseline-version:
     description: >-
       check: the last released version the crate must exceed while [Unreleased] carries entries.
@@ -65,6 +81,9 @@ runs:
         INPUT_OUT: ${{ inputs.out }}
         INPUT_TITLE: ${{ inputs.title }}
         INPUT_FORMAT: ${{ inputs.format }}
+        INPUT_NOTES_FULL_GROUPS: ${{ inputs.notes-full-groups }}
+        INPUT_NOTES_FULL_MARKER: ${{ inputs.notes-full-marker }}
+        INPUT_NOTES_REST_URL: ${{ inputs.notes-rest-url }}
         INPUT_BASELINE_VERSION: ${{ inputs.baseline-version }}
         INPUT_DATE: ${{ inputs.date }}
       run: bash "$GITHUB_ACTION_PATH/changelog.sh"

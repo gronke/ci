@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com); releases are 
 
 ## [Unreleased]
 
+### Added
+
+- `changelog`: `notes-full-groups`, `notes-full-marker` and `notes-rest-url` make the `notes` rendering carry the named groups whole and every entry that holds the marker, and close with the number of entries left out and the URL where they are read; with the three empty the section is rendered whole.
+
 ### Fixed
 
 - `changelog`: `check` passes with its message on a changelog whose `[Unreleased]` carries entries while no section is released yet, in a repository without a crate and without a `version` input, where it exited 1 without a word; `notes` and `check-release-readiness` there name the missing version, since the shared resolver answers an empty version.
