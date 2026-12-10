@@ -3031,6 +3031,79 @@ jobs:
           [ "$count" -eq 1 ] || { echo "::error::$count crates-io blocks in config.toml"; exit 1; }
           echo "✓ idempotent"
 
+  # draft-release passes the selection to the release body alone. A fake gh takes
+  # the draft and keeps the body it was handed; the marker goes to a scratch
+  # origin. The body carries the named group, the marked entry and the closing
+  # paragraph; the marker's message, the text that lands in git history, carries
+  # the whole section.
+  selftest-draft-release-selection:
+    name: draft-release selects the release body, not the tag message
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: a scratch repository with a released section, its origin and a fake gh
+        run: |
+          set -euo pipefail
+          R="$RUNNER_TEMP/draft"; rm -rf "$R" "$RUNNER_TEMP/draft-origin.git"; mkdir -p "$R" "$RUNNER_TEMP/draftbin"
+          git init -q --bare "$RUNNER_TEMP/draft-origin.git"
+          cat > "$R/CHANGELOG.md" <<'EOF'
+          # Changelog
+
+          ## [9.9.0] - 2026-01-01
+
+          ### Security
+
+          - A security fix.
+
+          ### Fixed
+
+          - An unmarked fix.
+          - **Breaking:** a marked fix
+            with a continuation line.
+
+          [9.9.0]: https://example.invalid/x/releases/tag/v9.9.0
+          EOF
+          g() { git -C "$R" -c user.name=selftest -c user.email=selftest@invalid.example "$@"; }
+          g init -q -b release/v9.9.0
+          g remote add origin "$RUNNER_TEMP/draft-origin.git"
+          g add CHANGELOG.md; g commit -qm fixture
+          cat > "$RUNNER_TEMP/draftbin/gh" <<'FAKE'
+          #!/usr/bin/env bash
+          # Answers draft-release's gh calls for a version without a draft yet, and
+          # keeps the body handed to the draft.
+          case "$*" in
+            "release view v9.9.0") exit 1 ;;
+            "release view v9.9.0 --json url --jq .url") echo "https://example.invalid/x/releases/v9.9.0" ;;
+            "release create v9.9.0 "*"--notes-file release-notes.md") cp release-notes.md "$RUNNER_TEMP/draft-body.md" ;;
+            "api repos/selftest/draft/git/matching-refs/tags/v9.9.0-rc --jq .[].ref") ;;
+            *) echo "fake gh: unexpected call: $*" >&2; exit 1 ;;
+          esac
+          FAKE
+          chmod +x "$RUNNER_TEMP/draftbin/gh"
+      - name: the release body carries the selection, the marker's message the whole section
+        working-directory: ${{ runner.temp }}/draft
+        run: |
+          set -euo pipefail
+          export PATH="$RUNNER_TEMP/draftbin:$PATH" GITHUB_OUTPUT="$RUNNER_TEMP/draft.out"
+          action="$GITHUB_WORKSPACE/.github/actions/draft-release"
+          GITHUB_ACTION_PATH="$action" GITHUB_REPOSITORY=selftest/draft GITHUB_SHA="$(git rev-parse HEAD)" \
+            INPUT_VERSION=9.9.0 INPUT_GIT_USER_NAME=selftest INPUT_GIT_USER_EMAIL=selftest@invalid.example \
+            INPUT_NOTES_FULL_GROUPS=Security INPUT_NOTES_FULL_MARKER='**Breaking:**' \
+            INPUT_NOTES_REST_URL=https://example.invalid/x/blob/v9.9.0/CHANGELOG.md \
+            bash "$action/draft-release.sh" > "$RUNNER_TEMP/draft.log" 2>&1 || { cat "$RUNNER_TEMP/draft.log"; echo "::error::draft-release failed"; exit 1; }
+          body="$RUNNER_TEMP/draft-body.md"
+          grep -qx -- '- A security fix.' "$body" || { echo "::error::the body lost the group named in full"; exit 1; }
+          grep -qx -- '  with a continuation line.' "$body" || { echo "::error::the body lost the marked entry's continuation line"; exit 1; }
+          grep -q 'An unmarked fix' "$body" && { echo "::error::the body kept an unmarked entry"; exit 1; }
+          [ "$(tail -n 1 "$body")" = "These notes leave out 1 of 3 entries; [the changelog](https://example.invalid/x/blob/v9.9.0/CHANGELOG.md) holds every entry." ] \
+            || { echo "::error::the body does not close with the count and the URL"; exit 1; }
+          grep -q '^marker=v9.9.0-rc1$' "$GITHUB_OUTPUT" || { echo "::error::no marker output: $(cat "$GITHUB_OUTPUT")"; exit 1; }
+          message="$(git --git-dir="$RUNNER_TEMP/draft-origin.git" tag -l --format='%(contents)' v9.9.0-rc1)"
+          grep -qx -- '- An unmarked fix.' <<<"$message" || { echo "::error::the marker's message lost an entry"; exit 1; }
+          grep -qx -- '- Breaking: a marked fix' <<<"$message" || { echo "::error::the marker's message is not the plain rendering"; exit 1; }
+          grep -q 'These notes leave out' <<<"$message" && { echo "::error::the marker's message carries the closing paragraph"; exit 1; }
+          echo "✓ the release body carries the selection, the marker's message the whole section"
+
   # publish-draft-release seals the final tag against the newest candidate marker
   # by tree, through the API. A fake gh answers its four reads from a scratch
   # repository: an empty commit on the marker's commit carries the same tree and

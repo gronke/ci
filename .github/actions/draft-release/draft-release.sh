@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Build the reviewable candidate: render the changelog section into
 # release-notes.md, create or refresh the draft pre-release, and push the next
-# unsigned v<version>-rcN marker whose message carries the same notes. Inputs
-# arrive as env vars from action.yml; git and gh run in the step's
-# working-directory.
+# unsigned v<version>-rcN marker whose message carries the whole section in
+# plain text. Inputs arrive as env vars from action.yml; git and gh run in the
+# step's working-directory.
 #   INPUT_VERSION        the version being drafted (no leading "v")
 #   INPUT_PACKAGE        workspace member for the changelog render
 #   INPUT_CHANGELOG      changelog path
 #   INPUT_TITLE          notes/draft subject; empty means v<version>
 #   INPUT_GIT_USER_NAME  committer identity for the marker tag
 #   INPUT_GIT_USER_EMAIL committer email for the marker tag
+#   INPUT_NOTES_FULL_GROUPS, INPUT_NOTES_FULL_MARKER, INPUT_NOTES_REST_URL
+#                        the selection of the release body (changelog's notes mode)
 set -euo pipefail
 
 VERSION="$INPUT_VERSION"
@@ -20,10 +22,12 @@ TITLE="${INPUT_TITLE:-v${VERSION}}"
 # GFM renders it, and inline code keeps @tokens (e.g. `@import`, `@v0`) from
 # autolinking as bogus @mentions. Plain text for the annotated tag messages that
 # live in git history: the rcN marker below, and (through the runbook's -F
-# command) the signed release tag.
+# command) the signed release tag. The selection inputs reach the release body
+# alone, which GitHub limits to 125,000 characters; the tag message stays whole.
 INPUT_MODE="notes" INPUT_FORMAT="markdown" INPUT_OUT="release-notes.md" INPUT_TITLE="$TITLE" \
   bash "$GITHUB_ACTION_PATH/../changelog/changelog.sh"
 INPUT_MODE="notes" INPUT_FORMAT="plain" INPUT_OUT="release-tag.md" INPUT_TITLE="$TITLE" \
+  INPUT_NOTES_FULL_GROUPS="" INPUT_NOTES_FULL_MARKER="" INPUT_NOTES_REST_URL="" \
   bash "$GITHUB_ACTION_PATH/../changelog/changelog.sh"
 
 # --- the draft -----------------------------------------------------------------

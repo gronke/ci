@@ -1,6 +1,6 @@
 name: Draft release
 description: >-
-  Build the reviewable release candidate: render the changelog's released section into `release-notes.md`, create or refresh the draft pre-release whose body it becomes, and push the next unsigned `v<version>-rcN` marker tag on the run's commit, carrying the same text as its message.
+  Build the reviewable release candidate: render the changelog's released section into `release-notes.md`, create or refresh the draft pre-release whose body it becomes, and push the next unsigned `v<version>-rcN` marker tag on the run's commit, carrying the whole section in plain text as its message.
   Pair with `release-guidance`, which writes the sign-and-push runbook for the marker.
 
 inputs:
@@ -17,6 +17,20 @@ inputs:
     default: "CHANGELOG.md"
   title:
     description: Subject line for the notes and the draft; empty means v<version>.
+    required: false
+    default: ""
+  notes-full-groups:
+    description: >-
+      Comma-separated group names whose entries the release body carries whole, for example `Security, Removed`; the changelog action's notes-full-groups.
+      The marker's message, the plain rendering, stays whole.
+    required: false
+    default: ""
+  notes-full-marker:
+    description: Literal text, for example `**Breaking:**`; an entry that holds it is carried whole in the release body, whatever its group.
+    required: false
+    default: ""
+  notes-rest-url:
+    description: The URL where the entries the release body leaves out are read, for example the changelog at the release tag; required with either of the two above, refused without them.
     required: false
     default: ""
   token:
@@ -56,6 +70,9 @@ runs:
         INPUT_PACKAGE: ${{ inputs.package }}
         INPUT_CHANGELOG: ${{ inputs.changelog }}
         INPUT_TITLE: ${{ inputs.title }}
+        INPUT_NOTES_FULL_GROUPS: ${{ inputs.notes-full-groups }}
+        INPUT_NOTES_FULL_MARKER: ${{ inputs.notes-full-marker }}
+        INPUT_NOTES_REST_URL: ${{ inputs.notes-rest-url }}
         INPUT_GIT_USER_NAME: ${{ inputs.git-user-name }}
         INPUT_GIT_USER_EMAIL: ${{ inputs.git-user-email }}
         GH_TOKEN: ${{ inputs.token }}

@@ -61,7 +61,9 @@ It refuses an empty `[Unreleased]` section and an existing release branch.
 **Gate** (`check-release-readiness`, `require-signed-tag`, `publish-draft-release` with `seal-only`): every run checks that the ref-derived version equals the declared one, and for a publishable crate that `cargo publish --dry-run` passes and the version is not on crates.io.
 On a tag run `require-signed-tag` refuses a lightweight or unverified tag, and the seal-only step fails a tag that does not carry the newest marker's tree, both before any artifact job runs.
 
-**Candidate** (`draft-release`, `release-guidance`): every push to the release branch renders the changelog section into `release-notes.md`, creates or refreshes the `vX.Y.Z` draft pre-release, pushes an annotated unsigned `vX.Y.Z-rcN` marker on the built commit carrying the same notes as its message, and writes the sign-and-push runbook into the step summary.
+**Candidate** (`draft-release`, `release-guidance`): every push to the release branch renders the changelog section into `release-notes.md`, creates or refreshes the `vX.Y.Z` draft pre-release, pushes an annotated unsigned `vX.Y.Z-rcN` marker on the built commit carrying the whole section as its message, and writes the sign-and-push runbook into the step summary.
+GitHub takes a release body of at most 125,000 characters; for a longer section, `draft-release`'s `notes-full-groups`, `notes-full-marker` and `notes-rest-url` make the body carry the preamble, the named groups whole, the notes of every other group and every marked entry, and close it with the number of entries left out and a link to where they are read.
+The marker's message, the plain rendering that the signed tag copies into git history, carries the section whole either way.
 
 **Publish** (`publish-draft-release`): the signed `vX.Y.Z` tag arrives, and the tag run seals it against the newest marker by tree, flips the draft live (a stable version sheds the pre-release flag), and with `moving-major` advances `v<MAJOR>` to the highest stable release in its line.
 
