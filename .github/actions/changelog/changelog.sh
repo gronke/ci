@@ -493,7 +493,7 @@ case "${INPUT_MODE:-}" in
     esac
     render_section "## [$VERSION]" "$FORMAT"
     SECTION="$RENDERED"
-    if [ -z "${SECTION//[[:space:]]/}" ]; then
+    if [ -z "$(printf '%s' "$SECTION" | tr -d '[:space:]')" ]; then
       echo "::error::rendered notes for $VERSION are empty"
       exit 1
     fi

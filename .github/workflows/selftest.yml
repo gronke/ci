@@ -807,6 +807,19 @@ jobs:
           set -euo pipefail
           [ "${{ steps.notes_absent.outcome }}" = "failure" ] || { echo "::error::notes did not refuse an absent version"; exit 1; }
           echo "✓ notes refused an absent version"
+      - name: notes refuses a section of blank lines alone with its message (negative control)
+        run: |
+          set -euo pipefail
+          action="$GITHUB_WORKSPACE/.github/actions/changelog"
+          log="$RUNNER_TEMP/empty.log"
+          mkdir -p nt-empty
+          printf '# Changelog\n\n## [2.0.0] - 2026-01-01\n\n \n\t\n\r\n\n## [1.0.0] - 2025-01-01\n\n- The first release.\n' > nt-empty/CHANGELOG.md
+          if (cd nt-empty && env GITHUB_ACTION_PATH="$action" INPUT_MODE=notes INPUT_VERSION=2.0.0 bash "$action/changelog.sh") > "$log" 2>&1; then
+            cat "$log"; echo "::error::notes rendered a section of blank lines alone"; exit 1
+          fi
+          grep -qF '::error::rendered notes for 2.0.0 are empty' "$log" || { cat "$log"; echo "::error::the refusal does not say that the notes are empty"; exit 1; }
+          test ! -e nt-empty/release-notes.md || { echo "::error::a refused section wrote notes"; exit 1; }
+          echo "✓ notes refused a section of blank lines alone"
 
   # changelog `notes` mode with a selection: the groups named in full, the marked
   # entries of every other group whole, the rest counted and linked. The fixture
