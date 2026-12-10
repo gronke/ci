@@ -1,7 +1,7 @@
 name: Changelog
 description: >-
   Keep a "Keep a Changelog" CHANGELOG.md coherent with the crate's declared version.
-  `check` gates a pull request on the version bump rule and, with notes-limit, on the size of the release body, `cut` turns [Unreleased] into the released section and exports CHANGELOG_VERSION, and `notes` renders a released section as plain text or Markdown for a tag message or release body.
+  `check` gates a pull request on the version bump rule and, with notes-limit, on the size of the release body, and under a selection on a line the selection refuses; `cut` turns [Unreleased] into the released section and exports CHANGELOG_VERSION, and `notes` renders a released section as plain text or Markdown for a tag message or release body.
 
 inputs:
   mode:
@@ -42,18 +42,19 @@ inputs:
     default: "plain"
   notes-full-groups:
     description: >-
-      notes, and check, which validates the selection and measures under it with notes-limit: comma-separated group names (the text of a `### <group>` heading) whose entries the notes carry whole, for example `Security, Removed`; compared case-insensitively after the blanks around them are trimmed.
+      notes, and check, which renders [Unreleased] under the selection and fails where the selection refuses a line: comma-separated group names (the text of a `### <group>` heading) whose entries the notes carry whole, for example `Security, Removed`; compared case-insensitively after the blanks around them are trimmed.
       Empty with notes-full-marker empty renders the section whole; either needs notes-rest-url.
+      Under a selection, which notes-full-groups or notes-full-marker makes, check fails where the selection refuses a line, with the exit status and message of notes, whether notes-limit is set or not; a section that renders to nothing under the selection does not fail check for that.
     required: false
     default: ""
   notes-full-marker:
     description: >-
-      notes, and check, which validates the selection and measures under it with notes-limit: literal text, for example `**Breaking:**`; an entry that holds it in any of its lines is carried whole, whatever its group.
+      notes, and check, which renders [Unreleased] under the selection and fails where the selection refuses a line: literal text, for example `**Breaking:**`; an entry that holds it in any of its lines is carried whole, whatever its group.
     required: false
     default: ""
   notes-rest-url:
     description: >-
-      notes, and check, which validates the selection and measures under it with notes-limit: the URL where the entries the notes leave out are read, for example the changelog at the release tag; required with notes-full-groups or notes-full-marker, refused without them.
+      notes, and check, which renders [Unreleased] under the selection and fails where the selection refuses a line: the URL where the entries the notes leave out are read, for example the changelog at the release tag; required with notes-full-groups or notes-full-marker, refused without them.
     required: false
     default: ""
   notes-limit:

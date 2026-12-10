@@ -1479,6 +1479,65 @@ jobs:
             [ ! -s "$summary" ] || { echo "::error::a refused notes-limit wrote a summary line: $(cat "$summary")"; exit 1; }
           done
           echo "✓ the step summary states the size whether the bound passes or fails, a bound of nine digits passes, and a bound that is not a number of at most nine digits written without a leading zero is refused before any summary"
+      - name: check under a selection, with and without notes-limit, refuses a line the selection cannot classify as notes does, passes a clean section and a section of headings alone, holds the latter to the version bump rule, and without selection inputs passes all three
+        run: |
+          set -euo pipefail
+          action="$GITHUB_WORKSPACE/.github/actions/changelog"
+          log="$RUNNER_TEMP/selection-check.log" summary="$RUNNER_TEMP/selection-check-summary.md"
+          mkdir -p nc-lazy nc-heads
+          printf '%s\n' '# Changelog' '' '## [Unreleased]' '' '### Fixed' '' '- A fix whose second line' 'is not indented.' '' \
+            '## [1.0.0] - 2025-01-01' '' '- The first release.' > nc-lazy/CHANGELOG.md
+          printf '%s\n' '# Changelog' '' '## [Unreleased]' '' '### Fixed' '' '### Removed' '' \
+            '## [1.0.0] - 2025-01-01' '' '- The first release.' > nc-heads/CHANGELOG.md
+          check() {
+            local dir="$1"; shift
+            : > "$summary"
+            rc=0
+            (cd "$dir" && env GITHUB_ACTION_PATH="$action" GITHUB_STEP_SUMMARY="$summary" INPUT_MODE=check "$@" bash "$action/changelog.sh") > "$log" 2>&1 || rc=$?
+          }
+          sel=(INPUT_NOTES_FULL_GROUPS=Security "INPUT_NOTES_FULL_MARKER=**Breaking:**" INPUT_NOTES_REST_URL=https://example.invalid/x/blob/v9.9.9/CHANGELOG.md)
+          passed="✓ the release body of [Unreleased] renders under the selection of notes-full-groups and notes-full-marker; without notes-limit its size is not bounded"
+          nothing="✓ [Unreleased] holds nothing that a release body carries under the selection of notes-full-groups and notes-full-marker"
+          check nc-lazy "${sel[@]}"
+          [ "$rc" -eq 2 ] || { cat "$log"; echo "::error::check under a selection took an entry continued without indentation (exit $rc)"; exit 1; }
+          grep -qF "::error::line 8 of the changelog stands at column 0 directly behind a line of an entry; a paragraph line there can continue the entry in Markdown" "$log" \
+            || { cat "$log"; echo "::error::check under a selection does not refuse the line as notes does"; exit 1; }
+          [ ! -s "$summary" ] || { echo "::error::check without notes-limit wrote a summary line for a section the selection refuses: $(cat "$summary")"; exit 1; }
+          check nc-lazy "${sel[@]}" INPUT_NOTES_LIMIT=999999999
+          [ "$rc" -eq 2 ] || { cat "$log"; echo "::error::check under a selection with notes-limit took an entry continued without indentation (exit $rc)"; exit 1; }
+          grep -qF "::error::line 8 of the changelog stands at column 0 directly behind a line of an entry; a paragraph line there can continue the entry in Markdown" "$log" \
+            || { cat "$log"; echo "::error::check under a selection with notes-limit does not refuse the line as notes does"; exit 1; }
+          [ ! -s "$summary" ] || { echo "::error::check wrote a summary line for a section the selection refuses: $(cat "$summary")"; exit 1; }
+          check nc-heads "${sel[@]}"
+          [ "$rc" -eq 0 ] || { cat "$log"; echo "::error::check under a selection failed on a section of headings alone (exit $rc)"; exit 1; }
+          grep -qxF "$nothing" "$log" || { cat "$log"; echo "::error::check under a selection does not say that a section of headings alone holds nothing"; exit 1; }
+          ! grep -q -e '^::error::' -e '^✓ the release body' "$log" || { cat "$log"; echo "::error::check under a selection said more of a section of headings alone"; exit 1; }
+          grep -qF 'the newest released section' "$log" || { cat "$log"; echo "::error::check under a selection did not go on to the tag check after a section of headings alone"; exit 1; }
+          [ ! -s "$summary" ] || { echo "::error::check without notes-limit wrote a summary line: $(cat "$summary")"; exit 1; }
+          check nc-heads "${sel[@]}" INPUT_VERSION=1.0.0 INPUT_BASELINE_VERSION=1.0.0
+          [ "$rc" -eq 1 ] || { cat "$log"; echo "::error::check under a selection does not hold a section of headings alone to the version bump rule (exit $rc)"; exit 1; }
+          grep -qF "::error::[Unreleased] carries entries, but the crate version (1.0.0) does not exceed the last release (1.0.0)" "$log" \
+            || { cat "$log"; echo "::error::check under a selection does not state the version bump rule for a section of headings alone"; exit 1; }
+          check nc-heads "${sel[@]}" INPUT_NOTES_LIMIT=999999999
+          [ "$rc" -eq 0 ] || { cat "$log"; echo "::error::check under a selection with notes-limit failed on a section of headings alone (exit $rc)"; exit 1; }
+          grep -qxF "$nothing" "$log" || { cat "$log"; echo "::error::check under a selection with notes-limit does not say that a section of headings alone holds nothing"; exit 1; }
+          grep -qF "holds 1 characters, within notes-limit (999999999)" "$log" || { cat "$log"; echo "::error::check with notes-limit does not state the size of a section of headings alone"; exit 1; }
+          [ "$(cat "$summary")" = "The release body of \`[Unreleased]\`, rendered under the selection of notes-full-groups and notes-full-marker, holds 1 characters; notes-limit is 999999999." ] \
+            || { echo "::error::the summary of a section of headings alone reads: $(cat "$summary")"; exit 1; }
+          check nb "${sel[@]}"
+          [ "$rc" -eq 0 ] || { cat "$log"; echo "::error::check under a selection failed on a clean section"; exit 1; }
+          grep -qxF "$passed" "$log" || { cat "$log"; echo "::error::check under a selection does not say that it rendered the section"; exit 1; }
+          [ ! -s "$summary" ] || { echo "::error::check without notes-limit wrote a summary line: $(cat "$summary")"; exit 1; }
+          check nb "${sel[@]}" INPUT_NOTES_LIMIT=999999999
+          [ "$rc" -eq 0 ] || { cat "$log"; echo "::error::check under a selection with notes-limit failed on a clean section (exit $rc)"; exit 1; }
+          ! grep -qF "$passed" "$log" || { cat "$log"; echo "::error::check with notes-limit says that the size is not bounded"; exit 1; }
+          for dir in nc-lazy nc-heads nb; do
+            check "$dir"
+            [ "$rc" -eq 0 ] || { cat "$log"; echo "::error::check without a selection failed on $dir (exit $rc)"; exit 1; }
+            ! grep -q -e '^::error::' -e 'under the selection' "$log" || { cat "$log"; echo "::error::check without a selection rendered $dir"; exit 1; }
+            [ ! -s "$summary" ] || { echo "::error::check without notes-limit wrote a summary line: $(cat "$summary")"; exit 1; }
+          done
+          echo "✓ under a selection, with notes-limit and without it, check refuses an entry continued without indentation as notes does and writes no summary for it; without notes-limit it passes a clean section and a section of headings alone in one line each with no summary, goes on to the tag check and holds the section of headings alone to the version bump rule; with notes-limit the section of headings alone passes with its line and the bound's line and summary, and the line that the size is not bounded stays off; without selection inputs check passes all three without a word of the selection"
       - name: assert the negative controls failed
         run: |
           set -euo pipefail

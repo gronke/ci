@@ -15,12 +15,15 @@
 #   INPUT_BASELINE_VERSION  check: version the crate must exceed (else the greatest release
 #                           tag, pre-releases included, by SemVer precedence)
 #   INPUT_DATE              cut: date stamped on the released section (else today, UTC)
-#   INPUT_NOTES_FULL_GROUPS notes, and check, which validates the selection and measures under it
-#                           with notes-limit: comma-separated group names the notes carry whole
-#   INPUT_NOTES_FULL_MARKER notes, and check, which validates the selection and measures under it
-#                           with notes-limit: literal text; an entry holding it is carried whole
-#   INPUT_NOTES_REST_URL    notes, and check, which validates the selection and measures under it
-#                           with notes-limit: where the entries the notes leave out are read;
+#   INPUT_NOTES_FULL_GROUPS notes, and check, which renders [Unreleased] under the selection
+#                           and fails where the selection refuses a line:
+#                           comma-separated group names the notes carry whole
+#   INPUT_NOTES_FULL_MARKER notes, and check, which renders [Unreleased] under the selection
+#                           and fails where the selection refuses a line:
+#                           literal text; an entry holding it is carried whole
+#   INPUT_NOTES_REST_URL    notes, and check, which renders [Unreleased] under the selection
+#                           and fails where the selection refuses a line:
+#                           where the entries the notes leave out are read;
 #                           required with either of the two above, refused without them
 #   INPUT_NOTES_LIMIT       check: the most characters, a positive whole number of at most nine
 #                           digits, written without a leading zero, that [Unreleased] may
@@ -335,10 +338,20 @@ case "${INPUT_MODE:-}" in
       echo "✓ [Unreleased] is empty; nothing to check"
       exit 0
     fi
-    if [ -n "$LIMIT" ]; then
-      # The bound: [Unreleased] rendered as notes mode writes the release body
-      # (markdown, the selection applied, a trailing newline), counted in characters.
+    HOLDS_NOTHING=false
+    if [ "$SELECTING" = true ] || [ -n "$LIMIT" ]; then
+      # [Unreleased] rendered as notes mode writes the release body (markdown, the
+      # selection applied); under a selection, a line the selection cannot classify
+      # fails here with notes' exit status and message, and a rendering that holds
+      # nothing is no failure: one line says so, and the version rules below decide.
       render_section "## [Unreleased]" markdown
+      if [ "$SELECTING" = true ] && [ -z "$(printf '%s' "$RENDERED" | tr -d '[:space:]')" ]; then
+        HOLDS_NOTHING=true
+        echo "✓ [Unreleased] holds nothing that a release body carries under the selection of notes-full-groups and notes-full-marker"
+      fi
+    fi
+    if [ -n "$LIMIT" ]; then
+      # The bound: the rendering with its trailing newline, counted in characters.
       count_chars "$RENDERED"$'\n'
       SHAPE="whole"
       [ "$SELECTING" = false ] || SHAPE="under the selection of notes-full-groups and notes-full-marker"
@@ -352,6 +365,8 @@ case "${INPUT_MODE:-}" in
         exit 1
       fi
       echo "✓ the release body of [Unreleased], rendered $SHAPE, holds $CHARS characters, within notes-limit ($LIMIT)"
+    elif [ "$SELECTING" = true ] && [ "$HOLDS_NOTHING" = false ]; then
+      echo "✓ the release body of [Unreleased] renders under the selection of notes-full-groups and notes-full-marker; without notes-limit its size is not bounded"
     fi
     if [ -z "$VERSION" ]; then
       # No crate and no version input: the bump rule needs the next version,

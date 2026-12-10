@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com); releases are 
 - `changelog`: `notes-full-groups`, `notes-full-marker` and `notes-rest-url` make the `notes` rendering carry the named groups whole and every entry that holds the marker, and close with the number of entries left out and the URL where they are read; with the three empty the section is rendered whole.
 - `changelog`: `notes-limit` bounds the release body in `check`: `[Unreleased]` is rendered as `notes` writes the body, under the same selection inputs, and the check fails where it holds more characters than the bound; the step summary states the size either way.
 - `draft-release`: `notes-full-groups`, `notes-full-marker` and `notes-rest-url` pass the `changelog` selection to the release body; the marker's message, the text that lands in git history, stays whole.
+- `changelog`: `check` renders `[Unreleased]` under the selection inputs whether `notes-limit` is set or not, and fails where the selection refuses a line, with the exit status and message of `notes`.
 
 ### Fixed
 

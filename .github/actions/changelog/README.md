@@ -17,8 +17,9 @@ Run `check` on every pull request; `cut` and `notes` are what [`cut-release`](..
 ## Modes
 
 - `check`: while `[Unreleased]` carries entries, the version must exceed the baseline by SemVer precedence (`1.0.0-rc1 < 1.0.0`), a `**Breaking` entry needs a minor bump on 0.x or a major bump from 1.x, and a pre-release version refuses `### Added`, `### Removed` and `**Breaking` entries.
-  Without a version it only checks that the newest released section is tagged, warning when it is not.
+  Without a version it checks none of the rules above, only that the newest released section is tagged, warning when it is not.
   With `notes-limit` it also [bounds the release body](#the-bound).
+  Under the selection inputs it renders `[Unreleased]` and fails where the selection refuses a line, with `notes-limit` or without.
 - `cut`: rewrites `## [Unreleased]` into `## [X.Y.Z] - <date>`, turns the `[Unreleased]: .../compare/<prev>...HEAD` link into the released compare link, and exports `CHANGELOG_VERSION` into the job environment.
   Refuses an empty section, more than one `[Unreleased]` heading, or an existing `[X.Y.Z]` section.
 - `notes`: writes the `[X.Y.Z]` section to `out`.
@@ -37,9 +38,9 @@ Run `check` on every pull request; `cut` and `notes` are what [`cut-release`](..
 | `out` | `release-notes.md` | `notes`: file the rendered notes are written to, relative to the working directory. |
 | `title` | `""` | `notes`: subject line led before the section in `plain` format. |
 | `format` | `plain` | `notes`: `plain` or `markdown`. |
-| `notes-full-groups` | `""` | `notes`, and `check`, which validates the selection and measures under it with `notes-limit`: comma-separated group names whose entries the notes carry whole, for example `Security, Removed`. |
-| `notes-full-marker` | `""` | `notes`, and `check`, which validates the selection and measures under it with `notes-limit`: literal text, for example `**Breaking:**`; an entry that holds it is carried whole in any group. |
-| `notes-rest-url` | `""` | `notes`, and `check`, which validates the selection and measures under it with `notes-limit`: where the entries the notes leave out are read; required with either of the two above, refused without them. |
+| `notes-full-groups` | `""` | `notes`, and `check`, which renders `[Unreleased]` under the selection and fails where the selection refuses a line: comma-separated group names whose entries the notes carry whole, for example `Security, Removed`. |
+| `notes-full-marker` | `""` | `notes`, and `check`, which renders `[Unreleased]` under the selection and fails where the selection refuses a line: literal text, for example `**Breaking:**`; an entry that holds it is carried whole in any group. |
+| `notes-rest-url` | `""` | `notes`, and `check`, which renders `[Unreleased]` under the selection and fails where the selection refuses a line: where the entries the notes leave out are read; required with either of the two above, refused without them. |
 | `notes-limit` | `""` | `check`: the most characters, a positive whole number of at most nine digits, written without a leading zero, that `[Unreleased]` may render to as a release body; empty skips the bound. |
 | `baseline-version` | `""` | `check`: the version the crate must exceed. Defaults to the greatest release tag in the checkout by SemVer precedence, or `0.0.0` when there is none. |
 | `date` | `""` | `cut`: the date stamped on the released section (defaults to today, UTC). |
@@ -121,6 +122,9 @@ With `notes-limit` set, an empty or absent `[Unreleased]` measures nothing and w
 The action counts Unicode code points, as `wc -m` counts them under a UTF-8 locale, so `ä` or `→` counts once although it takes two or three bytes; on a runner without the C.UTF-8 locale the count falls back to bytes, which is never less, with a warning.
 How GitHub counts a character outside the Basic Multilingual Plane, such as most emoji, is not established here; a count in UTF-16 code units would take each of them twice.
 Pass the selection inputs the release passes to `draft-release`, with a URL of the same shape, so that the bound measures the body the release will carry; a URL that differs by a few characters moves the count by as many, and `check` refuses a selection without `notes-rest-url` as `notes` does.
+Given a selection, `check` renders `[Unreleased]` under it whether `notes-limit` is set or not, and fails where the selection refuses a line, with the exit status and message of `notes`, which are byte for byte the same, line number included.
+Under a selection, a rendering that holds nothing is no failure of `check`, which says so in one line and goes on to its version rules, since such a section is the template a project keeps under `[Unreleased]`, and `notes` refuses it at the release, where it is a release without content.
+Under a selection without `notes-limit` a passing check says so in one line, beside a notice for each group named in `notes-full-groups` that the section lacks, as `notes` writes it, and writes no summary line; with `notes-limit` and no selection, `check` renders the section whole.
 A bound some thousand characters below 125,000 leaves room for the entries of the pull requests that are open at the same time, and for the difference that GitHub's count may make.
 
 ## Notes
