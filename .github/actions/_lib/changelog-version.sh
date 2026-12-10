@@ -15,5 +15,7 @@ resolve_changelog_version() {
     echo "::error::no changelog at $changelog"
     return 1
   fi
-  CHANGELOG_LATEST="$(grep -m1 -oE '^## \[[0-9][^]]*\]' "$changelog" | sed -E 's/^## \[([^]]+)\]$/\1/')"
+  # sed prints nothing and exits 0 where no released section exists; a grep
+  # would exit 1 there and, under the callers' pipefail, fail the assignment.
+  CHANGELOG_LATEST="$(sed -nE '/^## \[[0-9][^]]*\]/{s/^## \[([0-9][^]]*)\].*/\1/p;q;}' "$changelog")"
 }

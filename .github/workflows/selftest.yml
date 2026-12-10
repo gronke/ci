@@ -689,6 +689,20 @@ jobs:
           mode: check
           working-directory: ${{ runner.temp }}/rc
 
+      # A repository without a crate and without a version input, whose changelog
+      # carries entries while no section is released yet.
+      - name: check passes where nothing is released yet, without a crate or a version
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/unreleased-only"; rm -rf "$d"; mkdir -p "$d"
+          printf '# Changelog\n\n## [Unreleased]\n\n### Added\n\n- A first entry.\n' > "$d/CHANGELOG.md"
+          action="$GITHUB_WORKSPACE/.github/actions/changelog"
+          (cd "$d" && GITHUB_ACTION_PATH="$action" INPUT_MODE=check bash "$action/changelog.sh") > "$d/log" 2>&1 \
+            || { cat "$d/log"; echo "::error::check failed where nothing is released yet"; exit 1; }
+          grep -qF '✓ [Unreleased] carries entries and nothing is released yet; the version arrives at cut time' "$d/log" \
+            || { cat "$d/log"; echo "::error::check did not say that nothing is released yet"; exit 1; }
+          echo "✓ check passes where nothing is released yet"
+
       - name: assert the negative controls failed
         run: |
           if [ "${{ steps.nobump.outcome }}" != "failure" ]; then

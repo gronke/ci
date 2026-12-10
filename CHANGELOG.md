@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com); releases are 
 
 ### Fixed
 
+- `changelog`: `check` passes with its message on a changelog whose `[Unreleased]` carries entries while no section is released yet, in a repository without a crate and without a `version` input, where it exited 1 without a word; `notes` and `check-release-readiness` there name the missing version, since the shared resolver answers an empty version.
 - `cargo-install`: the version probe accepts a cargo subcommand binary that answers `<bin> <subcommand> --version` only, cargo-hack among them, by asking that way when `<bin> --version` reports nothing, with the subcommand read off the binary's name; such a prebuilt release installs and is found present, where it was refused as not reporting its version.
 - `rust-cache-save`: the prune reads the build directory layout of cargo 1.100, `build/<package>/<hash>/` without `deps/`, and removes there the top-level files of a profile directory and every workspace member's `build/<package>/`, where it skipped every profile directory of that layout; it keeps there the `build/<package>/` of a dependency named `doc`, `examples` or `incremental`, which it removed.
 - `rust-cache-save`: under the layout up to cargo 1.99 the prune removes every `deps/` entry of a workspace member that carries the hash of one of the member's `.fingerprint/` entries, so the executables of its tests, benches and bins and the output of a renamed lib go, which it kept where their target name was not the member's crate name.
