@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com); releases are 
 ### Fixed
 
 - `cargo-install`: the version probe accepts a cargo subcommand binary that answers `<bin> <subcommand> --version` only, cargo-hack among them, by asking that way when `<bin> --version` reports nothing, with the subcommand read off the binary's name; such a prebuilt release installs and is found present, where it was refused as not reporting its version.
+- `rust-cache-save`: the prune reads the build directory layout of cargo 1.100, `build/<package>/<hash>/` without `deps/`, and removes there the top-level files of a profile directory and every workspace member's `build/<package>/`, where it skipped every profile directory of that layout; it keeps there the `build/<package>/` of a dependency named `doc`, `examples` or `incremental`, which it removed.
+- `rust-cache-save`: under the layout up to cargo 1.99 the prune removes every `deps/` entry of a workspace member that carries the hash of one of the member's `.fingerprint/` entries, so the executables of its tests, benches and bins and the output of a renamed lib go, which it kept where their target name was not the member's crate name.
+- `rust-cache-save`: below the target directory the prune removes nothing behind a symbolic link: a profile directory behind a link is not entered, one whose `deps/`, `.fingerprint/` or `build/` is a link keeps its build output and its top-level files, and a target directory whose path, without its trailing slashes, is a link is not pruned, where it removed files outside the target directory.
+- `rust-cache-save`: under the layout up to cargo 1.99 the prune removes the `.fingerprint/` and `build/` entries of a workspace member whose package name holds a hyphen, which it kept.
+- `rust-cache-save`: a dependency whose name is a workspace member's name followed by a hyphen and more keeps its `.fingerprint/` and `build/` entries, which the prune removed, so the next build compiled it again.
 
 ## [3.0.0] - 2026-10-08
 
