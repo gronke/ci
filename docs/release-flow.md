@@ -40,7 +40,7 @@ Publication is the one irreversible step: GitHub's immutable releases lock the p
 `changelog`, `cut-release` and `check-release-readiness` read the version the same way: the explicit `version` input, else Cargo.toml through `cargo metadata`, else (for `check-release-readiness` and the `notes` mode) the changelog's newest released section; `cut-release` needs the input on a repository without a crate.
 The candidate and publish actions take the version as a required input, and `cargo-publish` reads it from Cargo.toml only.
 The first change after a release bumps the version; later pull requests in the same window ride along.
-The `changelog` action's `check` mode enforces this on every pull request: while `CHANGELOG.md` carries `[Unreleased]` entries, the version must exceed the greatest release tag by SemVer precedence (`1.0.0-rc1 < 1.0.0`), and a `**Breaking` entry demands a minor bump on 0.x or a major bump from 1.x.
+The `changelog` action's `check` mode enforces this on every pull request: while `CHANGELOG.md` carries `[Unreleased]` entries, the version must exceed the greatest release tag by SemVer precedence (`1.0.0-rc1 < 1.0.0`), a `**Breaking` entry demands a minor bump on 0.x or a major bump from 1.x, and `[Unreleased]` must stay within 125,000 bytes (matching GitHub's 125,000-character release body limit).
 A multi-member workspace passes `package:` to name the crate whose version is the release version; the tag convention is repo-wide `v*`, and each action invocation checks exactly one package.
 Without a Cargo.toml, `check` degrades to section/tag coherence: the newest released section must carry its tag, warning when it does not.
 
@@ -61,6 +61,7 @@ It refuses an empty `[Unreleased]` section and an existing release branch.
 On a tag run `require-signed-tag` refuses a lightweight or unverified tag, and the seal-only step fails a tag that does not carry the newest marker's tree, both before any artifact job runs.
 
 **Candidate** (`draft-release`, `release-guidance`): every push to the release branch renders the changelog section into `release-notes.md`, creates or refreshes the `vX.Y.Z` draft pre-release, pushes an annotated unsigned `vX.Y.Z-rcN` marker on the built commit carrying the same notes as its message, and writes the sign-and-push runbook into the step summary.
+`draft-release` fails before updating the draft or pushing a marker if `release-notes.md` exceeds 125,000 bytes.
 
 **Publish** (`publish-draft-release`): the signed `vX.Y.Z` tag arrives, and the tag run seals it against the newest marker by tree, flips the draft live (a stable version sheds the pre-release flag), and with `moving-major` advances `v<MAJOR>` to the highest stable release in its line.
 

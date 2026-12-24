@@ -703,6 +703,22 @@ jobs:
             || { cat "$d/log"; echo "::error::check did not say that nothing is released yet"; exit 1; }
           echo "✓ check passes where nothing is released yet"
 
+      - name: check refuses [Unreleased] above 125,000 bytes (negative control)
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/large-unreleased"; rm -rf "$d"; mkdir -p "$d"
+          {
+            printf '# Changelog\n\n## [Unreleased]\n\n### Added\n\n'
+            awk 'BEGIN { for (i = 1; i <= 1500; i++) printf "- Entry %04d: %080d.\n", i, 0 }'
+          } > "$d/CHANGELOG.md"
+          action="$GITHUB_WORKSPACE/.github/actions/changelog"
+          if (cd "$d" && GITHUB_ACTION_PATH="$action" INPUT_MODE=check bash "$action/changelog.sh") > "$d/log" 2>&1; then
+            cat "$d/log"; echo "::error::check passed on [Unreleased] above 125,000 bytes"; exit 1
+          fi
+          grep -qF "::error::[Unreleased] is " "$d/log" \
+            || { cat "$d/log"; echo "::error::check error did not report oversized [Unreleased]"; exit 1; }
+          echo "✓ check refused [Unreleased] above 125,000 bytes"
+
       - name: assert the negative controls failed
         run: |
           if [ "${{ steps.nobump.outcome }}" != "failure" ]; then
@@ -807,6 +823,19 @@ jobs:
           set -euo pipefail
           [ "${{ steps.notes_absent.outcome }}" = "failure" ] || { echo "::error::notes did not refuse an absent version"; exit 1; }
           echo "✓ notes refused an absent version"
+      - name: notes refuses a section of blank lines alone (negative control)
+        run: |
+          set -euo pipefail
+          action="$GITHUB_WORKSPACE/.github/actions/changelog"
+          log="$RUNNER_TEMP/empty.log"
+          mkdir -p nt-empty
+          printf '# Changelog\n\n## [2.0.0] - 2026-01-01\n\n \n\t\n\r\n\n## [1.0.0] - 2025-01-01\n\n- The first release.\n' > nt-empty/CHANGELOG.md
+          if (cd nt-empty && env GITHUB_ACTION_PATH="$action" INPUT_MODE=notes INPUT_VERSION=2.0.0 bash "$action/changelog.sh") > "$log" 2>&1; then
+            cat "$log"; echo "::error::notes rendered a section of blank lines alone"; exit 1
+          fi
+          grep -qF '::error::rendered notes for 2.0.0 are empty' "$log" || { cat "$log"; echo "::error::the refusal does not say that the notes are empty"; exit 1; }
+          test ! -e nt-empty/release-notes.md || { echo "::error::a refused section wrote notes"; exit 1; }
+          echo "✓ notes refused a section of blank lines alone"
 
   selftest-cut-release:
     name: exercise the cut-release action
@@ -2363,6 +2392,48 @@ jobs:
           count=$(grep -c '^\[source\.crates-io\]' "$CARGO_HOME/config.toml")
           [ "$count" -eq 1 ] || { echo "::error::$count crates-io blocks in config.toml"; exit 1; }
           echo "✓ idempotent"
+
+  # draft-release refuses release-notes.md above 125,000 bytes before calling gh
+  # or pushing a candidate marker tag.
+  selftest-draft-release-limit:
+    name: draft-release refuses oversized release bodies before calling gh
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: oversized release body fails before gh or git push
+        run: |
+          set -euo pipefail
+          R="$RUNNER_TEMP/draft-lim"; rm -rf "$R" "$RUNNER_TEMP/draft-lim-origin.git" "$RUNNER_TEMP/draft-lim-bin"
+          mkdir -p "$R" "$RUNNER_TEMP/draft-lim-bin"
+          git init -q --bare "$RUNNER_TEMP/draft-lim-origin.git"
+          {
+            printf '# Changelog\n\n## [9.9.0] - 2026-01-01\n\n### Added\n\n'
+            awk 'BEGIN { for (i = 1; i <= 1500; i++) printf "- Entry %04d: %080d.\n", i, 0 }'
+          } > "$R/CHANGELOG.md"
+          g() { git -C "$R" -c user.name=selftest -c user.email=selftest@invalid.example "$@"; }
+          g init -q -b release/v9.9.0
+          g remote add origin "$RUNNER_TEMP/draft-lim-origin.git"
+          g add CHANGELOG.md; g commit -qm fixture
+          cat > "$RUNNER_TEMP/draft-lim-bin/gh" <<'FAKE'
+          #!/usr/bin/env bash
+          echo "fake gh should not have been called: $*" >&2
+          exit 99
+          FAKE
+          chmod +x "$RUNNER_TEMP/draft-lim-bin/gh"
+          action="$GITHUB_WORKSPACE/.github/actions/draft-release"
+          if (cd "$R" && env PATH="$RUNNER_TEMP/draft-lim-bin:$PATH" GITHUB_OUTPUT="$RUNNER_TEMP/draft-lim.out" \
+            GITHUB_ACTION_PATH="$action" GITHUB_REPOSITORY=selftest/draft GITHUB_SHA="$(git rev-parse HEAD)" \
+            INPUT_VERSION=9.9.0 INPUT_GIT_USER_NAME=selftest INPUT_GIT_USER_EMAIL=selftest@invalid.example \
+            bash "$action/draft-release.sh") > "$RUNNER_TEMP/draft-lim.log" 2>&1; then
+            cat "$RUNNER_TEMP/draft-lim.log"; echo "::error::draft-release passed on release-notes.md above 125,000 bytes"; exit 1
+          fi
+          grep -qF "::error::release-notes.md is " "$RUNNER_TEMP/draft-lim.log" \
+            || { cat "$RUNNER_TEMP/draft-lim.log"; echo "::error::draft-release did not report the oversized release body"; exit 1; }
+          grep -qF "fake gh should not have been called" "$RUNNER_TEMP/draft-lim.log" \
+            && { cat "$RUNNER_TEMP/draft-lim.log"; echo "::error::draft-release called gh before rejecting the oversized body"; exit 1; }
+          [ -z "$(git --git-dir="$RUNNER_TEMP/draft-lim-origin.git" tag -l)" ] \
+            || { echo "::error::draft-release pushed a marker tag despite rejecting the body"; exit 1; }
+          echo "✓ draft-release refused an oversized release body before calling gh or pushing a marker"
 
   # publish-draft-release seals the final tag against the newest candidate marker
   # by tree, through the API. A fake gh answers its four reads from a scratch

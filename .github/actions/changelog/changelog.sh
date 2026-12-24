@@ -61,6 +61,13 @@ case "${INPUT_MODE:-}" in
       echo "✓ [Unreleased] is empty; nothing to check"
       exit 0
     fi
+    # GitHub rejects release bodies above 125,000 characters; bounding UTF-8
+    # bytes at 125,000 also bounds Unicode code points and UTF-16 code units.
+    body_bytes="$(printf '%s\n' "$BODY" | wc -c | tr -d '[:space:]')"
+    if [ "$body_bytes" -gt 125000 ]; then
+      echo "::error::[Unreleased] is ${body_bytes} bytes, above GitHub's 125,000-character release body limit; shorten entries or cut a release"
+      exit 1
+    fi
     if [ -z "$VERSION" ]; then
       # No crate and no version input: the bump rule needs the next version,
       # which only exists at dispatch time here. Check what the changelog
@@ -211,7 +218,7 @@ case "${INPUT_MODE:-}" in
       body="$(printf '%s\n' "$body" | sed -E 's/`//g; s/\*\*//g; s/^### (.+)/\1:/')"
     fi
     SECTION="$(printf '%s\n' "$body" | awk 'NF && !first {first=NR} NF{last=NR} {line[NR]=$0} END{for (i = first; i <= last; i++) print line[i]}')"
-    if [ -z "${SECTION//[[:space:]]/}" ]; then
+    if [ -z "$(printf '%s' "$SECTION" | tr -d '[:space:]')" ]; then
       echo "::error::rendered notes for $VERSION are empty"
       exit 1
     fi

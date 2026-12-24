@@ -18,6 +18,7 @@ Run `check` on every pull request; `cut` and `notes` are what [`cut-release`](..
 
 - `check`: while `[Unreleased]` carries entries, the version must exceed the baseline by SemVer precedence (`1.0.0-rc1 < 1.0.0`), a `**Breaking` entry needs a minor bump on 0.x or a major bump from 1.x, and a pre-release version refuses `### Added`, `### Removed` and `**Breaking` entries.
   Without a version it only checks that the newest released section is tagged, warning when it is not.
+  It fails when `[Unreleased]` exceeds 125,000 bytes, matching GitHub's 125,000-character release body limit.
 - `cut`: rewrites `## [Unreleased]` into `## [X.Y.Z] - <date>`, turns the `[Unreleased]: .../compare/<prev>...HEAD` link into the released compare link, and exports `CHANGELOG_VERSION` into the job environment.
   Refuses an empty section, more than one `[Unreleased]` heading, or an existing `[X.Y.Z]` section.
 - `notes`: writes the `[X.Y.Z]` section to `out`.

@@ -36,6 +36,7 @@ Run it on every push of the release branch, followed by [`release-guidance`](../
 ## Notes
 
 - Two renderings are written: `release-notes.md` (Markdown, the release body) and `release-tag.md` (plain text, the marker's message and, through the guidance command, the signed final tag's).
+- GitHub rejects release bodies above 125,000 characters; `draft-release` fails before touching the draft release or pushing a marker when `release-notes.md` exceeds 125,000 bytes.
 - The marker number is one past the highest existing `v<version>-rcN` on the remote, read from one refs listing.
 - The marker is created locally first, so run it on a checkout without fetched tags (actions/checkout's default); a stale local rcN would shadow the push.
 - A rejected marker push (GH013) means the tag ruleset must let Actions create unsigned `v*-rc*` tags; exclude them from creation-restricting tag rules.
