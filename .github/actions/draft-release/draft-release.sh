@@ -26,6 +26,16 @@ INPUT_MODE="notes" INPUT_FORMAT="markdown" INPUT_OUT="release-notes.md" INPUT_TI
 INPUT_MODE="notes" INPUT_FORMAT="plain" INPUT_OUT="release-tag.md" INPUT_TITLE="$TITLE" \
   bash "$GITHUB_ACTION_PATH/../changelog/changelog.sh"
 
+# GitHub rejects release bodies above 125,000 characters; fail before touching
+# the draft release or pushing a candidate marker tag.
+if [ -s release-notes.md ]; then
+  body_bytes="$(wc -c < release-notes.md | tr -d '[:space:]')"
+  if [ "$body_bytes" -gt 125000 ]; then
+    echo "::error::release-notes.md is ${body_bytes} bytes, above GitHub's 125,000-character release body limit; shorten the [${VERSION}] section in ${INPUT_CHANGELOG:-CHANGELOG.md}"
+    exit 1
+  fi
+fi
+
 # --- the draft -----------------------------------------------------------------
 notes=(--notes "Release v${VERSION}.")
 [ -s release-notes.md ] && notes=(--notes-file release-notes.md)

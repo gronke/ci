@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com); releases are 
 
 ### Fixed
 
+- `changelog`, `draft-release`: `check` and `draft-release` fail when `[Unreleased]` or `release-notes.md` exceeds 125,000 bytes (GitHub's 125,000-character release body limit), and `notes` tests emptiness through `tr` instead of bash pattern substitution.
 - `changelog`: `check` passes with its message on a changelog whose `[Unreleased]` carries entries while no section is released yet, in a repository without a crate and without a `version` input, where it exited 1 without a word; `notes` and `check-release-readiness` there name the missing version, since the shared resolver answers an empty version.
 - `cargo-install`: the version probe accepts a cargo subcommand binary that answers `<bin> <subcommand> --version` only, cargo-hack among them, by asking that way when `<bin> --version` reports nothing, with the subcommand read off the binary's name; such a prebuilt release installs and is found present, where it was refused as not reporting its version.
 - `rust-cache-save`: the prune reads the build directory layout of cargo 1.100, `build/<package>/<hash>/` without `deps/`, and removes there the top-level files of a profile directory and every workspace member's `build/<package>/`, where it skipped every profile directory of that layout; it keeps there the `build/<package>/` of a dependency named `doc`, `examples` or `incremental`, which it removed.
