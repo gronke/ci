@@ -76,7 +76,8 @@ unreleased_body() {
 #              them at most), is a note and no entry.
 #   note       any other non-blank line of a group, for example an emphasised
 #              paragraph between the heading and the list, or a `####` sub-heading;
-#              a fence at column 0 (three or more backticks or tildes) makes every
+#              a fence at column 0 (three or more backticks with no further
+#              backtick on the opening line, or three or more tildes) makes every
 #              line up to its closing fence part of the note, and the closing fence
 #              is a run at column 0 of the same character at least as long, followed
 #              by blanks at most.
@@ -137,11 +138,15 @@ validate_selection() {
     echo "::error::notes-rest-url must be an http(s) URL without blanks, angle brackets or parentheses (got '$SEL_URL')"
     exit 1
   fi
-  if [[ "$SEL_MARKER" == *$'\n'* ]]; then
+  if [[ "$SEL_MARKER" == *$'\n'* || "$SEL_MARKER" == *$'\r'* ]]; then
     echo "::error::notes-full-marker must be one line of text"
     exit 1
   fi
   if [ -n "$SEL_GROUPS" ]; then
+    if [[ "$SEL_GROUPS" == *$'\n'* || "$SEL_GROUPS" == *$'\r'* ]]; then
+      echo "::error::notes-full-groups must be one line of text"
+      exit 1
+    fi
     local name
     local -a names
     IFS=',' read -r -a names <<<"$SEL_GROUPS,"
@@ -170,7 +175,9 @@ select_entries() {
       c = substr(s, 1, 1)
       if (c != "`" && c != "~") return 0
       for (n = 1; substr(s, n + 1, 1) == c; n++) ;
-      return n >= 3 ? n : 0
+      if (n < 3) return 0
+      if (c == "`" && index(substr(s, n + 1), "`") > 0) return 0
+      return n
     }
     function emit(s) { out[++o] = s }
     BEGIN {

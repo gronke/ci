@@ -71,7 +71,7 @@ Every line of a section, from its heading to the next `## ` heading or the link-
   It ends before the first other line at column 0, and before blank lines that no indented line follows.
   A line at column 0 that CommonMark reads as a thematic break, such as `- - -` or `* * *` (three or more hyphens, or three or more asterisks, with blanks between and behind them at most), is a note and no entry.
 - A note: any other non-blank line of a group, such as an emphasised paragraph between the heading and the list, or a `####` sub-heading.
-  A fence at column 0, three or more backticks or tildes, makes every line up to its closing fence part of the note; the closing fence is a run at column 0 of the same character at least as long, followed by blanks at most.
+  A fence at column 0, three or more backticks with no further backtick on the opening line or three or more tildes, makes every line up to its closing fence part of the note; the closing fence is a run at column 0 of the same character at least as long, followed by blanks at most.
 - A separator: a blank line of a group outside an entry.
 
 Inside a fence that opens at column 0 in the preamble or in a note, a line is neither a heading nor an entry.

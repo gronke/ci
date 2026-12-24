@@ -1101,6 +1101,8 @@ jobs:
 
           ## [4.0.0] - 2026-03-01
 
+          ```cargo test``` runs offline.
+
           ### Changed
 
           ~~~
@@ -1153,6 +1155,8 @@ jobs:
           [4.0.0]: https://example.invalid/x/releases/tag/v4.0.0
           EOF
           cat > ns-rules/expected.md <<'EOF'
+          ```cargo test``` runs offline.
+
           ### Changed
 
           ~~~
@@ -1208,6 +1212,7 @@ jobs:
         run: |
           set -euo pipefail
           out=ns-rules/selected.md
+          grep -qxF '```cargo test``` runs offline.' "$out" || { echo "::error::an inline backtick span in the preamble was dropped"; exit 1; }
           grep -qx -- '- a first line inside the tilde fence, which is no entry' "$out" || { echo "::error::a tilde fence did not open"; exit 1; }
           grep -qx -- '- a second line inside the tilde fence, which is no entry' "$out" || { echo "::error::a backtick fence line closed a tilde fence"; exit 1; }
           grep -qx -- '- a line inside the backtick fence, which is no entry' "$out" || { echo "::error::a backtick run followed by text closed a fence"; exit 1; }
@@ -1293,6 +1298,9 @@ jobs:
           url=https://example.invalid/x/blob/v2.0.0/CHANGELOG.md
           refused "::error::notes-rest-url must be an http(s) URL" INPUT_NOTES_FULL_GROUPS=Security INPUT_NOTES_REST_URL=ftp://example.invalid/x/CHANGELOG.md
           refused "::error::notes-full-marker must be one line of text" INPUT_NOTES_FULL_MARKER=$'**Breaking:**\nmore' INPUT_NOTES_REST_URL="$url"
+          refused "::error::notes-full-groups must be one line of text" INPUT_NOTES_FULL_GROUPS=$'Security, Removed\n' INPUT_NOTES_REST_URL="$url"
+          refused "::error::notes-full-groups must be one line of text" INPUT_NOTES_FULL_GROUPS=$'Security\n,,' INPUT_NOTES_REST_URL="$url"
+          refused "::error::notes-full-groups must be one line of text" INPUT_NOTES_FULL_GROUPS=$'Security\r' INPUT_NOTES_REST_URL="$url"
           refused "::error::notes-full-groups holds an empty name" INPUT_NOTES_FULL_GROUPS='Security,,Fixed' INPUT_NOTES_REST_URL="$url"
           mkdir -p ns-break
           printf '%s\n' '# Changelog' '' '## [2.0.0] - 2026-01-01' '' '### Fixed' '' '- A fix.' '- - -' > ns-break/CHANGELOG.md
