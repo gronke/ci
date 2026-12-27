@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com); releases are 
 
 ### Fixed
 
+- `rust-cache`, `rust-cache-save`: fall back cleanly, with a notice, when `rustc` is an unconfigured rustup shim, and on macOS (`shasum`/`du -sk`), record actual pre-prune bytes for `prune_removed` when `stats` is on, skip `rust-cache-save` stats when prune/save did not run, detect cold `local-target` directories before `mkdir`, and report explicit `cache-registry: "false"` separately from a crates mirror.
 - `changelog`, `draft-release`: `check` and `draft-release` fail when `[Unreleased]` or `release-notes.md` exceeds 125,000 bytes (GitHub's 125,000-character release body limit), and `notes` tests emptiness through `tr` instead of bash pattern substitution.
 - `changelog`: `check` passes with its message on a changelog whose `[Unreleased]` carries entries while no section is released yet, in a repository without a crate and without a `version` input, where it exited 1 without a word; `notes` and `check-release-readiness` there name the missing version, since the shared resolver answers an empty version.
 - `cargo-install`: the version probe accepts a cargo subcommand binary that answers `<bin> <subcommand> --version` only, cargo-hack among them, by asking that way when `<bin> --version` reports nothing, with the subcommand read off the binary's name; such a prebuilt release installs and is found present, where it was refused as not reporting its version.

@@ -2607,6 +2607,31 @@ jobs:
           fi
           echo "✓ Cache section rendered, durations only"
 
+      - name: cache-stats handles local cold, explicit cache-registry skip, and pre-prune ratio
+        run: |
+          set -euo pipefail
+          u="$RUNNER_TEMP/cache-stats-unit"; rm -rf "$u"; mkdir -p "$u/empty-local" "$u/pruned"
+          printf '0123456789' > "$u/pruned/a"
+          GITHUB_ACTION_PATH=.github/actions/rust/rust-cache RUNNER_TEMP="$u/t1" \
+            GITHUB_STEP_SUMMARY="$u/s1.md" GITHUB_ENV=/dev/null \
+            TARGET_DIR="$u/empty-local" TARGET_HIT="" TARGET_KEY="" TARGET_LOCAL="true" TARGET_LOCAL_WARM="false" \
+            REGISTRY_DIRS="" REGISTRY_CACHED="false" REGISTRY_SKIP_REASON="input" \
+            bash .github/actions/rust/rust-cache/cache-stats.sh
+          grep -qF 'local, cold' "$u/s1.md" || { cat "$u/s1.md"; echo "::error::local cold not recorded"; exit 1; }
+          grep -qF 'skipped by input' "$u/s1.md" || { cat "$u/s1.md"; echo "::error::explicit registry skip blamed mirror"; exit 1; }
+          GITHUB_ACTION_PATH=.github/actions/rust/rust-cache-save RUNNER_TEMP="$u/t2" \
+            GITHUB_STEP_SUMMARY="$u/s2.md" TARGET_DIR="$u/pruned" \
+            RUST_CI_TARGET_BYTES_BEFORE_PRUNE=10000 RUST_CI_TARGET_BYTES_IN=0 \
+            bash .github/actions/rust/rust-cache-save/cache-stats.sh
+          grep -qF 'cache.target.prune_removed' "$u/s2.md" || { cat "$u/s2.md"; echo "::error::pre-prune ratio missing"; exit 1; }
+          # The size before the prune is a second walk of the tree: taken for the statistics only.
+          prune="$GITHUB_WORKSPACE/.github/actions/rust/rust-cache-save/prune-target.sh"
+          (cd "$u" && STATS=true GITHUB_ENV="$u/env-stats" RUST_CI_TARGET_DIR="$u/pruned" bash "$prune" >/dev/null)
+          grep -qx 'RUST_CI_TARGET_BYTES_BEFORE_PRUNE=[0-9][0-9]*' "$u/env-stats" || { echo "::error::the size before the prune was not handed over"; exit 1; }
+          (cd "$u" && STATS=false GITHUB_ENV="$u/env-plain" RUST_CI_TARGET_DIR="$u/pruned" bash "$prune" >/dev/null)
+          test ! -s "$u/env-plain" || { echo "::error::the prune measured the tree with the statistics off"; exit 1; }
+          echo "✓ cache-stats unit checks passed"
+
   selftest-node:
     name: exercise the sealed-node action
     runs-on: ubuntu-latest

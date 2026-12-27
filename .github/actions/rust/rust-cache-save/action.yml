@@ -35,6 +35,8 @@ runs:
       if: ${{ inputs.save == 'true' && env.RUST_CI_TARGET_KEY != '' && env.RUST_CI_TARGET_HIT != 'true' }}
       shell: bash
       working-directory: ${{ inputs.working-directory }}
+      env:
+        STATS: ${{ inputs.stats }}
       run: bash "$GITHUB_ACTION_PATH/prune-target.sh"
 
     - name: Save target
@@ -44,11 +46,10 @@ runs:
         path: ${{ env.RUST_CI_TARGET_DIR }}
         key: ${{ env.RUST_CI_TARGET_KEY }}
 
-    # After the save, so the du never delays the upload. Reads the pre-build
-    # size rust-cache left in the environment; without it only the pruned size
-    # is reported rather than a ratio against nothing.
+    # After the save, so the du never delays the upload. Runs only when a prune
+    # and save ran (not on save: false or exact restore hits).
     - name: Record cache statistics
-      if: ${{ inputs.stats == 'true' && env.RUST_CI_TARGET_KEY != '' }}
+      if: ${{ inputs.stats == 'true' && inputs.save == 'true' && env.RUST_CI_TARGET_KEY != '' && env.RUST_CI_TARGET_HIT != 'true' }}
       shell: bash
       env:
         TARGET_DIR: ${{ env.RUST_CI_TARGET_DIR }}

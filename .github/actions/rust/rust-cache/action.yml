@@ -86,10 +86,15 @@ runs:
 
         # Fold the toolchain into the TARGET key so a rustc bump can't reuse incompatible
         # artifacts. The registry (downloads only) is toolchain-independent.
-        if command -v rustc >/dev/null 2>&1; then
-          rust=$(rustc -V | sha256sum | cut -c1-12)
-        else
-          rust=norustc
+        rust=norustc
+        if version=$(rustc -V 2>/dev/null); then
+          if command -v sha256sum >/dev/null 2>&1; then
+            rust=$(printf '%s\n' "$version" | sha256sum | cut -c1-12)
+          else
+            rust=$(printf '%s\n' "$version" | shasum -a 256 | cut -c1-12)
+          fi
+        elif command -v rustc >/dev/null 2>&1; then
+          echo "::notice::rust-cache: rustc is on PATH and reports no version (a rustup shim without a default toolchain); the target key does not name the toolchain. Run install-toolchain before rust-cache."
         fi
         echo "rust=$rust" >> "$GITHUB_OUTPUT"
 
@@ -130,17 +135,33 @@ runs:
         # index and the tarballs at LAN speed, so the archive would only transfer bytes
         # the mirror already holds (docs/self-hosted.md).
         cache_registry=true
+        cache_registry_reason=""
         case "$CACHE_REGISTRY" in
           true) ;;
-          false) cache_registry=false ;;
-          auto) [ -n "${RUST_CI_CRATES_MIRROR:-}" ] && cache_registry=false ;;
+          false)
+            cache_registry=false
+            cache_registry_reason="input"
+            ;;
+          auto)
+            if [ -n "${RUST_CI_CRATES_MIRROR:-}" ]; then
+              cache_registry=false
+              cache_registry_reason="mirror"
+            fi
+            ;;
           *)
             echo "::error::rust-cache: cache-registry must be true, false or auto (got '$CACHE_REGISTRY')"
             exit 1
             ;;
         esac
         echo "cache_registry=$cache_registry" >> "$GITHUB_OUTPUT"
-        [ "$cache_registry" = true ] || echo "rust-cache: registry entry skipped; the crates mirror in the job environment serves the downloads."
+        echo "cache_registry_reason=$cache_registry_reason" >> "$GITHUB_OUTPUT"
+        if [ "$cache_registry" != true ]; then
+          if [ "$cache_registry_reason" = mirror ]; then
+            echo "rust-cache: registry entry skipped; the crates mirror in the job environment serves the downloads."
+          else
+            echo "rust-cache: registry entry skipped by input."
+          fi
+        fi
 
         # Cargo's DOWNLOAD cache: registry index + .crate tarballs + git db. Never registry/src:
         # cargo re-extracts it from the tarballs, so caching it is pure duplication (it roughly
@@ -211,11 +232,17 @@ runs:
     # and pruning here would delete artifacts the next build on this tree reuses.
     - name: Keep target on the runner
       if: inputs.cache-target == 'true' && steps.meta.outputs.local_target == 'true'
+      id: local
       shell: bash
       env:
         DIR: ${{ steps.meta.outputs.local_target_dir }}
       run: |
         set -euo pipefail
+        if [ -d "$DIR" ] && [ -n "$(ls -A "$DIR" 2>/dev/null)" ]; then
+          echo "warm=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "warm=false" >> "$GITHUB_OUTPUT"
+        fi
         mkdir -p "$DIR"
         echo "CARGO_TARGET_DIR=$DIR" >> "$GITHUB_ENV"
         echo "rust-cache: target stays at $DIR; nothing transferred."
@@ -230,6 +257,8 @@ runs:
         TARGET_HIT: ${{ steps.target.outputs.cache-hit }}
         TARGET_KEY: ${{ inputs.prefix }}-${{ runner.os }}-target-${{ steps.meta.outputs.rust }}-${{ hashFiles(inputs.lockfiles) }}
         TARGET_LOCAL: ${{ steps.meta.outputs.local_target }}
+        TARGET_LOCAL_WARM: ${{ steps.local.outputs.warm }}
         REGISTRY_DIRS: ${{ steps.meta.outputs.registry_paths }}
         REGISTRY_CACHED: ${{ steps.meta.outputs.cache_registry }}
+        REGISTRY_SKIP_REASON: ${{ steps.meta.outputs.cache_registry_reason }}
       run: bash "$GITHUB_ACTION_PATH/cache-stats.sh"
