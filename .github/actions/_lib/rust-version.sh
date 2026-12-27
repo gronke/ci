@@ -23,17 +23,72 @@ validate_rust_version() {
   fi
 }
 
-# Read the first `rust-version = "X"` from <dir>/Cargo.toml (the declared MSRV),
-# validate it, and set RESOLVED_MSRV. ::error:: + non-zero on a missing manifest,
-# a missing rust-version, or a non-numeric value.
+# Extract a quoted `rust-version = "X"` (or `'X'`) from a named TOML table, or
+# emit `__workspace__` when `[package]` declares `rust-version.workspace = true`.
+_read_rust_version_table() {
+  local manifest="$1" table="$2"
+  # A table header is a whole line, `[name]` or `[[name]]` with an optional
+  # comment; a line inside a multi-line value that merely starts with `[` is not.
+  awk -v target="$table" '
+    /^[[:space:]]*\[\[?[^]]+\]\]?[[:space:]]*(#.*)?$/ {
+      hdr = $0
+      sub(/^[[:space:]]*\[/, "", hdr)
+      sub(/\][[:space:]]*(#.*)?$/, "", hdr)
+      gsub(/[[:space:]]+/, "", hdr)
+      in_table = (hdr == target)
+      in_pkg_rv = (target == "package" && hdr == "package.rust-version")
+      next
+    }
+    in_pkg_rv && /^[[:space:]]*workspace[[:space:]]*=[[:space:]]*true([[:space:]]*(#.*)?)?$/ {
+      print "__workspace__"; exit
+    }
+    !in_table { next }
+    /^[[:space:]]*rust-version\.workspace[[:space:]]*=[[:space:]]*true([[:space:]]*(#.*)?)?$/ {
+      print "__workspace__"; exit
+    }
+    /^[[:space:]]*rust-version[[:space:]]*=[[:space:]]*\{[^}]*workspace[[:space:]]*=[[:space:]]*true/ {
+      print "__workspace__"; exit
+    }
+    /^[[:space:]]*rust-version[[:space:]]*=[[:space:]]*["'\'']/ {
+      line = $0
+      sub(/^[[:space:]]*rust-version[[:space:]]*=[[:space:]]*/, "", line)
+      q = substr(line, 1, 1)
+      line = substr(line, 2)
+      idx = index(line, q)
+      if (idx > 0) {
+        print substr(line, 1, idx - 1)
+        exit
+      }
+    }
+  ' "$manifest"
+}
+
+# Read `rust-version` from <dir>/Cargo.toml (following `rust-version.workspace = true`
+# to an enclosing `[workspace.package]` manifest), validate it, and set RESOLVED_MSRV.
+# ::error:: + non-zero on a missing manifest, a missing rust-version, or a non-numeric value.
 resolve_msrv_from_cargo() {
-  local dir="${1:-.}" manifest msrv
+  local dir="${1:-.}" manifest msrv cur parent
   manifest="$dir/Cargo.toml"
   if [ ! -f "$manifest" ]; then
     echo "::error::rust-version: no Cargo.toml in $dir"
     return 1
   fi
-  msrv="$(grep -m1 '^rust-version' "$manifest" | sed 's/.*"\(.*\)".*/\1/' || true)"
+  msrv="$(_read_rust_version_table "$manifest" "package")"
+  if [ "$msrv" = "__workspace__" ]; then
+    msrv=""
+    cur="$(cd "$dir" && pwd)"
+    while :; do
+      if [ -f "$cur/Cargo.toml" ]; then
+        msrv="$(_read_rust_version_table "$cur/Cargo.toml" "workspace.package")"
+        [ -n "$msrv" ] && break
+      fi
+      parent="$(dirname "$cur")"
+      [ "$parent" = "$cur" ] && break
+      cur="$parent"
+    done
+  elif [ -z "$msrv" ]; then
+    msrv="$(_read_rust_version_table "$manifest" "workspace.package")"
+  fi
   if [ -z "$msrv" ]; then
     echo "::error::rust-version: no rust-version in $manifest"
     return 1

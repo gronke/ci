@@ -4,8 +4,9 @@
 #
 #   retry_transient docker build …
 #
-# Needs bash 4.4 for `local -`, which confines the pipefail this function
-# depends on to the function itself.
+# Runs on bash 3.2, the bash of a macOS runner: the command's exit status is
+# read off PIPESTATUS, so no shell option is set for the pipeline or restored
+# after it.
 #
 # A command that fails on its own terms (a bad Dockerfile, a compile error, a
 # missing file) fails on its first attempt and keeps its exit status: only
@@ -23,13 +24,6 @@
 _RETRY_TRANSIENT='i/o timeout|deadlineexceeded|timeout exceeded|context deadline|connection reset|connection refused|tls handshake|temporary failure|too many requests|toomanyrequests|unexpected eof|no such host|503 service|502 bad gateway|spurious network error|timeout was reached|failed to download|failed to connect'
 
 retry_transient() {
-  # Whether the command failed is read off a pipeline, so pipefail is not
-  # optional: without it tee's success would report a failing command as a
-  # success, and a red build would come back green. `local -` restores the
-  # caller's options on return, so enforcing it here costs them nothing.
-  local -
-  set -o pipefail
-
   local attempt=1 max="${RETRY_ATTEMPTS:-5}" delay="${RETRY_DELAY:-5}" cap="${RETRY_MAX_DELAY:-60}" out status
   # A non-numeric bound would make the `-ge` test error out, the loop's exit
   # unreachable, and the job hang until the workflow timeout.
@@ -53,8 +47,13 @@ retry_transient() {
   esac
   out="$(mktemp)"
   while :; do
+    # Whether the command failed is read off a pipeline, where tee's success
+    # would report a failing command as a success and a red build would come
+    # back green: the command's own status is the first entry of PIPESTATUS,
+    # with or without the caller's pipefail. The group keeps a caller's -e from
+    # ending the function between the pipeline and that read.
     status=0
-    "$@" 2>&1 | tee "$out" || status=$?
+    { "$@" 2>&1 | tee "$out"; status="${PIPESTATUS[0]}"; } || true
     if [ "$status" -eq 0 ]; then
       rm -f "$out"
       return 0

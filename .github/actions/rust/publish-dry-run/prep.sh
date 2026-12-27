@@ -64,14 +64,17 @@ if [ "${INPUT_REQUIRE_DEPS_PUBLISHED:-false}" = "true" ] && [ "$PUBLISHABLE" = "
   echo "::group::dependency liveness (workspace path deps on crates.io)"
   DEPS=$(printf '%s' "$META" | jq -r --arg name "$NAME" '
     .packages[] | select(.name == $name) | .dependencies[]
-    | select(.path != null) | "\(.name)\t\(.req)"')
+    | select(.path != null and (.kind != "dev" or .req != "*")) | "\(.name)\t\(.req)"')
   while IFS=$'\t' read -r dep req; do
     [ -z "$dep" ] && continue
-    # The house pin shape is an exact minimum ("^X.Y.Z"); probe that version.
-    ver="${req#^}"; ver="${ver#=}"; ver="${ver%%,*}"; ver="${ver// /}"
-    CODE=$(curl -s -o /dev/null -w '%{http_code}' \
+    # A dev-dependency without a version is not probed: cargo strips it from the
+    # published manifest, while one with a version stays and resolves from the
+    # registry. The probe asks for the requirement's minimum: a leading ^, ~ or
+    # = goes (the tilde escaped, or bash would expand it to $HOME).
+    ver="${req#^}"; ver="${ver#\~}"; ver="${ver#=}"; ver="${ver%%,*}"; ver="${ver// /}"
+    CODE=$(curl -s --max-time 20 -o /dev/null -w '%{http_code}' \
       -H "User-Agent: rust-ci publish-dry-run" \
-      "https://crates.io/api/v1/crates/${dep}/${ver}" || echo "000")
+      "https://crates.io/api/v1/crates/${dep}/${ver}" || true)
     if [ "$CODE" = "200" ]; then
       echo "✓ ${dep} ${ver} is on crates.io"
     elif [ "$CODE" = "404" ]; then
@@ -84,11 +87,12 @@ if [ "${INPUT_REQUIRE_DEPS_PUBLISHED:-false}" = "true" ] && [ "$PUBLISHABLE" = "
   echo "::endgroup::"
 fi
 
-# not-already-published probe (crates.io API; non-fatal on a network blip)
+# not-already-published probe (crates.io API; non-fatal on a network blip, where
+# curl itself prints 000)
 if [ "$PUBLISHABLE" = "true" ]; then
-  CODE=$(curl -s -o /dev/null -w '%{http_code}' \
+  CODE=$(curl -s --max-time 20 -o /dev/null -w '%{http_code}' \
     -H "User-Agent: rust-ci publish-dry-run" \
-    "https://crates.io/api/v1/crates/${NAME}/${VERSION}" || echo "000")
+    "https://crates.io/api/v1/crates/${NAME}/${VERSION}" || true)
   if [ "$CODE" = "200" ]; then
     echo "::error::${NAME} ${VERSION} is already published on crates.io"
     exit 1
