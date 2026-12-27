@@ -49,7 +49,8 @@ timing_note() {
   key="$(timing_sanitize "${1:-unnamed}")"
   value="$(timing_sanitize "${2:-}")"
   printf '%s\t%s\n' "$key" "$value" >> "$dir/notes.tsv"
-  _timing_rows="${_timing_rows:-}| \`$key\` | $value |"$'\n'
+  local esc_key="${key//|/\\|}" esc_value="${value//|/\\|}"
+  _timing_rows="${_timing_rows:-}| \`$esc_key\` | $esc_value |"$'\n'
 }
 
 # Append the facts noted so far as a table to the step summary, under the given

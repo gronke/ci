@@ -2676,6 +2676,9 @@ jobs:
           resolve_msrv_from_cargo "$w"; [ "$RESOLVED_MSRV" = "1.84" ]
           echo "✓ rust-version workspace and TOML parsing passed"
 
+      - name: timing-start ignores an invalid sample-interval, timing-report keeps 0% CPU, falls back on columns and escapes pipes
+        run: bash tests/timing-render.sh
+
   selftest-node:
     name: exercise the sealed-node action
     runs-on: ubuntu-latest

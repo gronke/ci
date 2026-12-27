@@ -43,7 +43,7 @@ read -r prev_total prev_idle <<<"$(cpu_totals)"
 : "${prev_total:=0}" "${prev_idle:=0}"
 
 while :; do
-  sleep "$interval"
+  sleep "$interval" || exit 0
   if [ -n "$pidfile" ] && [ ! -f "$pidfile" ]; then exit 0; fi
   [ "$(date +%s)" -lt "$deadline" ] || exit 0
 

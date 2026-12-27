@@ -34,8 +34,12 @@ timing_note "runner.os" "${RUNNER_OS:-unknown}"
 
 # Sampling reads /proc, so it is Linux-only. Say so rather than silently
 # producing a report with empty load columns, which reads as "no load".
-if [ "$SAMPLE_INTERVAL" = "0" ]; then
+if [ "${SAMPLE_INTERVAL:-}" = "0" ]; then
   timing_note "sampler" "sampling disabled by input"
+elif [[ ! "${SAMPLE_INTERVAL:-}" =~ ^[0-9]+(\.[0-9]+)?$ ]] \
+  || ! awk -v v="${SAMPLE_INTERVAL:-0}" 'BEGIN { exit !(v + 0 > 0) }'; then
+  echo "::warning title=Invalid sample-interval::timing-start ignored non-positive sample-interval '${SAMPLE_INTERVAL:-}'; disabling resource sampling"
+  timing_note "sampler" "sampling disabled (invalid interval)"
 elif [ ! -r /proc/stat ] || [ ! -r /proc/meminfo ]; then
   timing_note "sampler" "sampling unavailable (no /proc on ${RUNNER_OS:-this runner})"
   echo "resource sampling unavailable on ${RUNNER_OS:-this runner}; durations only"
