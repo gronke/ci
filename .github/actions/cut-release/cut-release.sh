@@ -6,6 +6,9 @@
 #   INPUT_BRANCH_PREFIX     release branch name prefix (the version follows)
 #   INPUT_BASE              merge-back base branch (else the repo default)
 #   INPUT_PIPELINE_WORKFLOW workflow file to dispatch (empty skips)
+#   GIT_AUTH_TOKEN          the token git pushes with, where one other than the
+#                           workflow's own was passed; such a push triggers the
+#                           branch's workflows itself, so nothing is dispatched
 #   INPUT_MERGE_BACK        "true" opens the merge-back pull request
 #   INPUT_PACKAGE           package name (required for a multi-member workspace)
 #   INPUT_VERSION           the version to release (else resolved from Cargo.toml)
@@ -18,6 +21,8 @@
 set -euo pipefail
 
 source "$GITHUB_ACTION_PATH/../_lib/crate-version.sh"
+# shellcheck source=../_lib/git-token.sh disable=SC1091
+source "$GITHUB_ACTION_PATH/../_lib/git-token.sh"
 
 # The version: the explicit input, else Cargo.toml. A repository without a
 # crate has nothing to resolve; the input is the only source.
@@ -34,7 +39,7 @@ BRANCH="${INPUT_BRANCH_PREFIX:-release/v}${VERSION}"
 
 # The branch guard runs first, before the changelog rewrite touches the tree.
 # A missing origin counts as "does not exist" (scratch checkouts, dry runs).
-if git ls-remote --exit-code origin "refs/heads/${BRANCH}" >/dev/null 2>&1; then
+if git_with_token ls-remote --exit-code origin "refs/heads/${BRANCH}" >/dev/null 2>&1; then
   echo "::error::${BRANCH} already exists"
   exit 1
 fi
@@ -101,7 +106,17 @@ if [ -n "$CITATION_STAMPED" ]; then
   git add "$CITATION"
 fi
 git commit -m "chore: release v${VERSION}"
-git push origin "${BRANCH}"
+# The push's own output stays in the log; a ruleset rejection, which GitHub
+# marks GH013, gets the hint that names the way out.
+if ! pushed="$(git_with_token push origin "${BRANCH}" 2>&1)"; then
+  printf '%s\n' "$pushed"
+  case "$pushed" in
+    *GH013*) echo "::error::pushing ${BRANCH} was rejected by a ruleset (GH013). With the release-branches ruleset active, pass a token whose identity is in its bypass list; the default GITHUB_TOKEN is not." ;;
+    *) echo "::error::pushing ${BRANCH} failed" ;;
+  esac
+  exit 1
+fi
+printf '%s\n' "$pushed"
 
 if [ "${INPUT_MERGE_BACK:-true}" = "true" ]; then
   BASE="${INPUT_BASE:-}"
@@ -113,8 +128,14 @@ if [ "${INPUT_MERGE_BACK:-true}" = "true" ]; then
     --body "Merge-back of the release branch: the release commit for v${VERSION}. The release pipeline builds every push of this branch into the v${VERSION} draft pre-release."
 fi
 
+# A push made with the workflow token triggers no workflows, so the pipeline is
+# dispatched; a push made with another token has triggered it already.
 if [ -n "${INPUT_PIPELINE_WORKFLOW:-}" ]; then
-  gh workflow run "${INPUT_PIPELINE_WORKFLOW}" --repo "${GITHUB_REPOSITORY}" --ref "${BRANCH}"
+  if [ -n "${GIT_AUTH_TOKEN:-}" ]; then
+    echo "not dispatching ${INPUT_PIPELINE_WORKFLOW}: the push was made with a token of its own and triggers the workflows on ${BRANCH} itself"
+  else
+    gh workflow run "${INPUT_PIPELINE_WORKFLOW}" --repo "${GITHUB_REPOSITORY}" --ref "${BRANCH}"
+  fi
 fi
 
 echo "✓ cut ${BRANCH} for ${VERSION}"

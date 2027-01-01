@@ -45,6 +45,7 @@ cd "$R" || exit 1
 export PATH="$RUNNER_TEMP/sealbin:$PATH" GITHUB_OUTPUT="$RUNNER_TEMP/seal.out" GITHUB_REPOSITORY=selftest/seal
 seal() {
   INPUT_VERSION="$1" INPUT_TAG_SHA="$2" INPUT_SEAL_ONLY=true \
+    GITHUB_ACTION_PATH="$GITHUB_WORKSPACE/.github/actions/publish-draft-release" \
     bash "$GITHUB_WORKSPACE/.github/actions/publish-draft-release/publish-draft-release.sh" > "$RUNNER_TEMP/seal.log" 2>&1
 }
 

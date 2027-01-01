@@ -734,6 +734,14 @@ jobs:
           grep -q '^## \[Unreleased\]' "$RUNNER_TEMP/cut-release/CHANGELOG.md"
           echo "✓ existing branch refused before the changelog was touched"
 
+      # The push and the dispatch against local origins and a fake gh, and the
+      # token helper against a local HTTP server; neither uses the crate above.
+      - name: a GH013 rejection gets the ruleset hint, the dispatch follows the workflow token alone
+        run: bash tests/cut-release-push.sh
+
+      - name: git_with_token replaces the header actions/checkout persisted, where a token was passed
+        run: bash tests/git-token.sh
+
   # The version ladder without Cargo.toml: the explicit input on cut-release
   # and readiness, the changelog's newest released section as the fallback,
   # and check's section/tag coherence. Staged in a crateless temp dir.

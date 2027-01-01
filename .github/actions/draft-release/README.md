@@ -40,4 +40,5 @@ Run it on every push of the release branch, followed by [`release-guidance`](../
 - The marker number is one past the highest existing `v<version>-rcN` on the remote, read from one refs listing.
 - The marker is created locally first, so run it on a checkout without fetched tags (actions/checkout's default); a stale local rcN would shadow the push.
 - A rejected marker push (GH013) means the tag ruleset must let Actions create unsigned `v*-rc*` tags; exclude them from creation-restricting tag rules.
+- A `token` other than the workflow's own is also what git pushes the marker with, and such a push triggers `on: push: tags` workflows, which a marker pushed with the workflow token does not: a pipeline that takes every `v*` tag for a final one, like the reference `release.yml`, then runs for each marker and fails at its version check.
 - The draft is created with `--draft --prerelease`; an existing release of that name only gets its notes refreshed.

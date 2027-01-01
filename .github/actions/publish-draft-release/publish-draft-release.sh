@@ -11,6 +11,9 @@
 #   INPUT_GIT_USER_EMAIL committer email for the moving major tag
 set -euo pipefail
 
+# shellcheck source=../_lib/git-token.sh disable=SC1091
+source "$GITHUB_ACTION_PATH/../_lib/git-token.sh"
+
 VERSION="$INPUT_VERSION"
 TAG_SHA="${INPUT_TAG_SHA:-$GITHUB_SHA}"
 
@@ -60,7 +63,7 @@ if [ "$INPUT_MOVING_MAJOR" = "true" ]; then
     MAJOR="v${VERSION%%.*}"
     # The highest STABLE tag in this line: publishing an older patch (e.g. a
     # backport) must not rewind the major.
-    git fetch --tags --force --quiet origin
+    git_with_token fetch --tags --force --quiet origin
     MAJOR_HIGHEST="$(git tag --list "${MAJOR}.*" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)" || true
     test -n "$MAJOR_HIGHEST" || {
       echo "::error::no stable ${MAJOR}.x tag found"
@@ -70,7 +73,7 @@ if [ "$INPUT_MOVING_MAJOR" = "true" ]; then
     # Defense-in-depth: only ever point the major tag at a commit on the
     # default branch.
     default_branch="$(gh api "repos/${GITHUB_REPOSITORY}" --jq .default_branch)"
-    git fetch --no-tags --quiet origin "$default_branch"
+    git_with_token fetch --no-tags --quiet origin "$default_branch"
     git merge-base --is-ancestor "$MAJOR_TARGET" FETCH_HEAD || {
       echo "::error::${MAJOR_HIGHEST} (${MAJOR_TARGET}) is not on ${default_branch}; refusing to move ${MAJOR}"
       exit 1
@@ -94,7 +97,7 @@ if [ -n "$MAJOR_TARGET" ]; then
   git config user.name "$INPUT_GIT_USER_NAME"
   git config user.email "$INPUT_GIT_USER_EMAIL"
   git tag -f -a -m "${MAJOR} (moving major) -> ${MAJOR_HIGHEST}" "${MAJOR}" "${MAJOR_TARGET}"
-  git push -f origin "refs/tags/${MAJOR}"
+  git_with_token push -f origin "refs/tags/${MAJOR}"
   echo "moving major: ${MAJOR} -> ${MAJOR_HIGHEST} (${MAJOR_TARGET})"
 fi
 
