@@ -17,6 +17,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com); releases are 
 - `rust-cache-save`: a dependency whose name is a workspace member's name followed by a hyphen and more keeps its `.fingerprint/` and `build/` entries, which the prune removed, so the next build compiled it again.
 - `publish-dry-run`: the prep recognises a build tree in the `.crate` by `deps/<target>-<hash>` up to cargo 1.99 and `build/<package>/<hash>/fingerprint/` from cargo 1.100, where it looked for `.fingerprint/`, which a list made without git leaves out, since cargo skips hidden directories there, and which cargo 1.100 does not write, and so let a build tree without incremental state pass.
 
+### Documentation
+
+- `docs/release-flow.md`, `docs/showcase.md`, `cargo-publish`: document environment hardening for crates.io Trusted Publishing, with `gh api` commands to create and verify a protected `release` environment (required reviewers, `prevent_self_review`, and a `v*` tag policy) before binding the workflow or registry, alongside `can_admins_bypass` and plan/visibility boundaries.
+
 ## [3.0.0] - 2026-10-08
 
 ### Added

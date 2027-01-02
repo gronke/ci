@@ -42,6 +42,7 @@ A human signs the marker's commit as the final tag and pushes it by name; `requi
 `cargo-publish` runs behind it and uploads only versions matching its `tag-pattern`, with the Trusted Publishing token from `rust-lang/crates-io-auth-action` passed as `registry-token`; with `publish` left at its default it rehearses with `cargo publish --dry-run`.
 
 ```yaml
+environment: release   # required reviewers + v* tag policy, matched in crates.io Trusted Publishing
 permissions: { id-token: write, contents: write }
 steps:
   - uses: actions/checkout@v7
@@ -57,6 +58,7 @@ steps:
 
 ## The hardened variant
 
+- Protected publish environment: create and verify `environment: release` (required reviewers plus `v*` tag policy) before attaching it to the publish job and requiring that environment name in crates.io Trusted Publishing, so a modified `release.yml` on a same-repo branch cannot mint a crates.io token without environment approval and matching tag policy.
 - Signed tags: import `.github/rulesets/tags-maintainer-only.json` so only admins create `v*` tags, and `.github/rulesets/release-branches.json` so only admins and the cut's token touch `release/v*`; a ruleset cannot verify a tag's signature, `require-signed-tag` does.
 - Sealed verify-build: `publish-dry-run` runs the publish checks without a build, then `cargo package` under `--network=none`, so dependency code executes without network at release time.
 - No stored registry secret: Trusted Publishing mints a 30-minute token from the job's OIDC identity.

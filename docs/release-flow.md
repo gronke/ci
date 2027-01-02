@@ -108,9 +108,53 @@ The built-in Actions app is not accepted as a bypass actor on an organization-ow
 - The `release-branches` ruleset above, or one of the same shape, and a `token` on `cut-release` whose identity is in its bypass list; the workflow token has none on an organization-owned repository.
 - Immutable releases (Settings > General > Releases): the flip freezes the release, its assets and its tag, which is what makes a published release final and a spent version unrecoverable.
 - A release-signing key (OpenPGP or SSH) registered with the GitHub account that pushes the tag; GitHub verifies the tag object against the keys registered to the account whose verified email matches the tagger identity.
-- A `release` environment on the publish job, with required reviewers where a human pause before publication is wanted.
+- A protected `release` environment on the publish job (required reviewers plus a `v*` tag deployment policy), created and verified before enabling the workflow or binding crates.io Trusted Publishing so non-tag refs and unapproved runs cannot mint a registry token.
 - The merge-back pull request triggers no CI when the cut ran with the workflow token; a machine-user or App token through `cut-release`'s `token` and `git-user-*` inputs does.
-- Trusted Publishing on crates.io for the publishing workflow, plus `id-token: write` on the publish job.
+- Trusted Publishing on crates.io for the publishing workflow and `release` environment, plus `id-token: write` on the publish job.
+
+### Protecting the publish environment
+
+Crates.io Trusted Publishing verifies the repository, workflow filename (`release.yml`), and optional `environment` claim, not the git ref.
+Standard fork `pull_request` runs cannot request `id-token: write` (never use `pull_request_target` on untrusted code, and keep default fork workflow permissions restricted), but without an environment gate anyone with repository write access (or a token with the classic `workflow` scope or fine-grained `Workflows: write`) who pushes a modified `release.yml` to a same-repo branch could bypass `require-signed-tag` and mint a valid crates.io publish token.
+Similarly, `tags-maintainer-only` prevents `GITHUB_TOKEN` from creating final `v*` tags for immutable GitHub Releases, while required reviewers on the `release` environment also stop unsigned `v*-rc*` marker tags from triggering publication.
+
+Create and verify the protected `release` environment **before** adding `environment: release` to `release.yml` and before configuring crates.io Trusted Publishing.
+If a workflow references an environment that does not yet exist, GitHub auto-creates it unprotected (no reviewers, all branches allowed).
+
+```sh
+USER_ID=$(gh api users/<reviewer> --jq .id)
+
+gh api --method PUT repos/{owner}/{repo}/environments/release --input - <<EOF
+{
+  "prevent_self_review": true,
+  "reviewers": [
+    { "type": "User", "id": ${USER_ID} }
+  ],
+  "deployment_branch_policy": {
+    "protected_branches": false,
+    "custom_branch_policies": true
+  }
+}
+EOF
+
+gh api --method POST repos/{owner}/{repo}/environments/release/deployment-branch-policies \
+  -f name='v*' -f type='tag'
+```
+
+Verify the live environment configuration before referencing it in a workflow:
+
+```sh
+gh api repos/{owner}/{repo}/environments/release \
+  --jq '{can_admins_bypass, protection_rules, deployment_branch_policy}'
+gh api --paginate repos/{owner}/{repo}/environments/release/deployment-branch-policies \
+  --jq '.branch_policies[] | "\(.type):\(.name)"'
+```
+
+Confirm the reviewer list, `prevent_self_review`, `custom_branch_policies: true`, and that `tag:v*` is the only deployment policy.
+Single-maintainer repositories need `prevent_self_review: false` so the maintainer can approve their own tag push; multi-maintainer repositories should keep `prevent_self_review: true`.
+Optionally add `"wait_timer": 15` (minutes) to hold the job for a cooling-off period before it can run.
+Note two GitHub platform boundaries: repository administrators can bypass environment protection rules by default (`can_admins_bypass`) and remain inside the trusted boundary unless admin bypass is disabled in repository settings, and environment protection rules require either a public repository or a GitHub Pro, Team, or Enterprise plan for private repositories.
+After verification, add `environment: release` to the `publish` job in `release.yml` and set `Environment name: release` in crates.io's Trusted Publishing settings.
 
 ## When a gate refuses
 
@@ -126,3 +170,4 @@ The built-in Actions app is not accepted as a bypass actor on an organization-ow
 | no candidate marker for vX.Y.Z | The tag arrived without a candidate build; cut a release branch first. |
 | the cut refuses | `[Unreleased]` is empty, or the release branch already exists. |
 | feature content on a pre-release version | `### Added`, `### Removed` or `**Breaking` while the version declares `-rcN`; move the version to the next regular release. |
+| publish job blocked by environment policy or missing approval | Verify the `release` environment exists with the `v*` tag policy, approve the pending deployment review (and wait out any wait timer), and confirm the environment name matches crates.io Trusted Publishing. |
