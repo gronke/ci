@@ -2679,6 +2679,9 @@ jobs:
       - name: timing-start ignores an invalid sample-interval, timing-report keeps 0% CPU, falls back on columns and escapes pipes
         run: bash tests/timing-render.sh
 
+      - name: the timing clock takes milliseconds from full nanoseconds and never runs backwards
+        run: bash tests/timing-now.sh
+
   selftest-node:
     name: exercise the sealed-node action
     runs-on: ubuntu-latest

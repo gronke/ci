@@ -22,15 +22,21 @@ timing_dir() {
   printf '%s\n' "$dir"
 }
 
-# Milliseconds where the platform's date supports it, seconds*1000 otherwise.
-# BSD date prints "%3N" literally rather than failing, so the result is
-# validated as digits instead of trusting the exit status.
+# Milliseconds where the platform's date has nanoseconds, seconds*1000
+# otherwise. %N is asked for in full and cut to milliseconds here: with a width
+# (%3N) the date of uutils 0.9 to 0.12, which Ubuntu 26.04 ships, drops the
+# leading zeros of the fraction and turns 41.031 s into 41.310. BSD date prints
+# the N literally rather than failing, so the answer's shape is checked, nine
+# digits after the dot, instead of the exit status.
 timing_now_ms() {
-  local n
-  n="$(date +%s%3N 2>/dev/null || true)"
-  case "$n" in
-    '' | *[!0-9]*) printf '%s\n' "$(( $(date +%s) * 1000 ))" ;;
-    *) printf '%s\n' "$n" ;;
+  local now seconds nanos
+  now="$(date +%s.%N 2>/dev/null || true)"
+  seconds="${now%%.*}"
+  nanos="${now#*.}"
+  case "$seconds" in '' | *[!0-9]*) nanos="" ;; esac
+  case "$nanos" in
+    [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) printf '%s%s\n' "$seconds" "${nanos%??????}" ;;
+    *) printf '%s\n' "$(( $(date +%s) * 1000 ))" ;;
   esac
 }
 
