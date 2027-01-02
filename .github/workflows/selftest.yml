@@ -2632,6 +2632,15 @@ jobs:
           test "$(npm --version)" = "12.1.0"
           test "$(npx --version)" = "12.1.0"
           test "$(node -p "require('minimatch/package.json').version")" = "10.2.5"
+          test "$(npm exec --no -c 'node -p "require(\"minimatch/package.json\").version"')" = "10.2.5"
+          test "$(npx --no -c 'node -p "require(\"minimatch/package.json\").version"')" = "10.2.5"
+          # The image's own PATH leads and the tree's .bin ends it, so a binary in
+          # the tree is found by name and never ahead of the image's node and npm.
+          # shellcheck disable=SC2016  # $PATH is the container's, expanded by the shell npx starts
+          case ":$(npx --no -c 'printf %s "$PATH"'):" in
+            *":/usr/local/bin:"*":$SEALED_NODE_MODULES/.bin:"*) ;;
+            *) echo "::error::the tree's .bin does not follow the image's PATH inside npx"; exit 1 ;;
+          esac
           test -d "${{ steps.sealed.outputs.node-modules }}/minimatch"
           test -f "${{ steps.sealed.outputs.npm-dir }}/bin/npm-cli.js"
 
@@ -2665,7 +2674,14 @@ jobs:
         run: |
           set -euo pipefail
           before="$(stat -c %Y "$SEALED_NODE_MODULES/minimatch/package.json")"
-          INPUT_IMAGE="$NODE_IMAGE" INPUT_LOCKFILE_DIR=fixtures/node/minimatch ACTION_PATH="$GITHUB_WORKSPACE/.github/actions/node/sealed-node" \
+          INPUT_IMAGE="$NODE_IMAGE" INPUT_NPM_VERSION=12.1.0 \
+            INPUT_NPM_INTEGRITY="sha512-Fyhu62pNx70YCs/5+dEmJQTFVmSKwvo5CA0qvBkGDRpob42MJ6G2RQ2tdxeKM4nYnIZDqkYAxEgqtoejn9QGtQ==" \
+            INPUT_LOCKFILE_DIR=fixtures/node/minimatch ACTION_PATH="$GITHUB_WORKSPACE/.github/actions/node/sealed-node" \
             GITHUB_ENV=/dev/null GITHUB_PATH=/dev/null GITHUB_OUTPUT=/dev/null \
             .github/actions/node/sealed-node/sealed-node.sh
           test "$(stat -c %Y "$SEALED_NODE_MODULES/minimatch/package.json")" = "$before"
+
+      # Against a fake docker and a fake curl, so every refusal is matched by its
+      # message and nothing depends on a registry.
+      - name: refusals name their reason, a corrupt cached tarball is fetched anew, the stamp and the shims' PATH
+        run: bash tests/sealed-node.sh

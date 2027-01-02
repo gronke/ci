@@ -4,10 +4,20 @@
 # npm from the sealed container: NODE_IMAGE by digest, no network, the calling user, no
 # capabilities, a read-only root, /tmp a tmpfs. The working directory is /data, writable, so
 # `npm pack` and offline installs can write. SEALED_NPM, when set, is the npm that runs.
+# NODE_PATH passes through, and SEALED_NODE_MODULES mounts read-only at its own path, with its
+# .bin at the end of the image's PATH: found by name, and never ahead of the image's node and npm.
 set -euo pipefail
 : "${NODE_IMAGE:?NODE_IMAGE is not set (node:<version>-slim@sha256:...)}"
 mounts=(-v "$PWD:/data")
 envs=(-e HOME=/tmp -e npm_config_cache=/tmp/npm -e npm_config_update_notifier=false)
+if [ -n "${SEALED_NODE_MODULES:-}" ]; then
+  mounts+=(-v "$SEALED_NODE_MODULES:$SEALED_NODE_MODULES:ro")
+  # docker resolves the entrypoint through this PATH, so the image's own value leads; an image
+  # the daemon does not hold yet is pulled by the run below and gets the common default.
+  image_path="$(docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$NODE_IMAGE" 2>/dev/null | sed -n 's/^PATH=//p')" || image_path=""
+  envs+=(-e "PATH=${image_path:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}:$SEALED_NODE_MODULES/.bin")
+fi
+if [ -n "${NODE_PATH:-}" ]; then envs+=(-e NODE_PATH); fi
 if [ -n "${SEALED_NPM:-}" ]; then
   mounts+=(-v "$SEALED_NPM:/opt/npm:ro")
   cmd=(--entrypoint node "$NODE_IMAGE" /opt/npm/bin/npm-cli.js)

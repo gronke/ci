@@ -24,4 +24,4 @@ What a `node`, `npm` or `npx` run through the shims has, and what it does not.
 ## Pins
 
 - The image digest and the npm version with its integrity belong in the consumer's workflow, next to the fixtures that depend on them.
-- A lockfile tree is pinned by its `package-lock.json`; the stamp in `$RUNNER_TEMP/node-ci/tree/.node-ci` names the lockfile's sha256 and the image, so a cache restored under another pin is installed afresh.
+- A lockfile tree is pinned by its `package-lock.json`; the stamp in `$RUNNER_TEMP/node-ci/tree/.node-ci` names the lockfile's sha256, the image and any pinned npm version, so a cache restored under another pin is installed afresh.
