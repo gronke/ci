@@ -1323,25 +1323,50 @@ jobs:
           env: |
             FIXTURE_REQUIRE_GIT=1
 
-  # install-toolchain must also work on Windows. windows-latest exercises the rustup-present path;
-  # windows-11-arm ships no Rust at all, exercising the rustup-init.exe bootstrap. Building the
-  # fixture proves the toolchain is usable, not merely installed (and, on arm64, that the image
-  # provides the MSVC arm64 link tools).
+  # install-toolchain must also work on Windows. Both images ship rustup, so the two plain legs
+  # exercise the rustup-present path; the third hides that rustup and relocates CARGO_HOME,
+  # exercising the rustup-init.exe bootstrap into a directory given the way Windows spells a path.
+  # Building the fixture proves the toolchain is usable, not merely installed (and, on arm64, that
+  # the image provides the MSVC arm64 link tools).
   selftest-windows:
-    name: install-toolchain · ${{ matrix.runner }}
+    name: install-toolchain · ${{ matrix.runner }}${{ matrix.cargo-home && ' · CARGO_HOME' || '' }}
     strategy:
       fail-fast: false
       matrix:
-        runner: [windows-latest, windows-11-arm]
+        include:
+          - runner: windows-latest
+          - runner: windows-11-arm
+          - runner: windows-11-arm
+            cargo-home: 'C:\cargo-home'
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7.0.1
+      - name: hide the preinstalled rustup and relocate CARGO_HOME
+        if: ${{ matrix.cargo-home }}
+        shell: bash
+        env:
+          RELOCATED: ${{ matrix.cargo-home }}
+        run: |
+          if command -v rustup >/dev/null 2>&1; then
+            preinstalled="$(dirname "$(command -v rustup)")"
+            mv "$preinstalled" "$preinstalled.preinstalled"
+          fi
+          if command -v rustup >/dev/null 2>&1; then echo "::error::a rustup is still on PATH: $(command -v rustup)"; exit 1; fi
+          echo "CARGO_HOME=$RELOCATED" >> "$GITHUB_ENV"
       - uses: ./.github/actions/rust/install-toolchain
         with:
           components: clippy
       - name: toolchain is installed + on PATH
         shell: bash
         run: rustc --version && cargo --version && cargo clippy --version
+      - name: the toolchain lives below the relocated CARGO_HOME
+        if: ${{ matrix.cargo-home }}
+        shell: bash
+        run: |
+          case "$(command -v rustc)" in
+            "$(cygpath -u "$CARGO_HOME")"/bin/*) ;;
+            *) echo "::error::rustc resolves to $(command -v rustc), not below $CARGO_HOME"; exit 1 ;;
+          esac
       - name: build the fixture
         shell: bash
         working-directory: fixtures/sample-crate
@@ -2606,6 +2631,56 @@ jobs:
             echo "::error::CPU columns rendered with no samples behind them"; exit 1
           fi
           echo "✓ Cache section rendered, durations only"
+
+      - name: cache-stats handles local cold, explicit cache-registry skip, and pre-prune ratio
+        run: |
+          set -euo pipefail
+          u="$RUNNER_TEMP/cache-stats-unit"; rm -rf "$u"; mkdir -p "$u/empty-local" "$u/pruned"
+          printf '0123456789' > "$u/pruned/a"
+          GITHUB_ACTION_PATH=.github/actions/rust/rust-cache RUNNER_TEMP="$u/t1" \
+            GITHUB_STEP_SUMMARY="$u/s1.md" GITHUB_ENV=/dev/null \
+            TARGET_DIR="$u/empty-local" TARGET_HIT="" TARGET_KEY="" TARGET_LOCAL="true" TARGET_LOCAL_WARM="false" \
+            REGISTRY_DIRS="" REGISTRY_CACHED="false" REGISTRY_SKIP_REASON="input" \
+            bash .github/actions/rust/rust-cache/cache-stats.sh
+          grep -qF 'local, cold' "$u/s1.md" || { cat "$u/s1.md"; echo "::error::local cold not recorded"; exit 1; }
+          grep -qF 'skipped by input' "$u/s1.md" || { cat "$u/s1.md"; echo "::error::explicit registry skip blamed mirror"; exit 1; }
+          GITHUB_ACTION_PATH=.github/actions/rust/rust-cache-save RUNNER_TEMP="$u/t2" \
+            GITHUB_STEP_SUMMARY="$u/s2.md" TARGET_DIR="$u/pruned" \
+            RUST_CI_TARGET_BYTES_BEFORE_PRUNE=10000 RUST_CI_TARGET_BYTES_IN=0 \
+            bash .github/actions/rust/rust-cache-save/cache-stats.sh
+          grep -qF 'cache.target.prune_removed' "$u/s2.md" || { cat "$u/s2.md"; echo "::error::pre-prune ratio missing"; exit 1; }
+          # The size before the prune is a second walk of the tree: taken for the statistics only.
+          prune="$GITHUB_WORKSPACE/.github/actions/rust/rust-cache-save/prune-target.sh"
+          (cd "$u" && STATS=true GITHUB_ENV="$u/env-stats" RUST_CI_TARGET_DIR="$u/pruned" bash "$prune" >/dev/null)
+          grep -qx 'RUST_CI_TARGET_BYTES_BEFORE_PRUNE=[0-9][0-9]*' "$u/env-stats" || { echo "::error::the size before the prune was not handed over"; exit 1; }
+          (cd "$u" && STATS=false GITHUB_ENV="$u/env-plain" RUST_CI_TARGET_DIR="$u/pruned" bash "$prune" >/dev/null)
+          test ! -s "$u/env-plain" || { echo "::error::the prune measured the tree with the statistics off"; exit 1; }
+          echo "✓ cache-stats unit checks passed"
+
+      - name: publish-dry-run probes each versioned path dependency at its minimum version
+        run: bash tests/publish-deps-liveness.sh
+
+      - name: rust-version handles workspace inheritance, single quotes, inline comments and multi-line values
+        run: |
+          set -euo pipefail
+          source .github/actions/_lib/rust-version.sh
+          w="$RUNNER_TEMP/rv-ws"; rm -rf "$w"; mkdir -p "$w/crates/a" "$w/crates/b" "$w/crates/c"
+          printf '[workspace]\nmembers = ["crates/*"]\n[workspace.package]\nrust-version = "1.84" # "quoted comment"\n' > "$w/Cargo.toml"
+          printf '[package]\nname = "a"\nversion = "0.1.0"\nrust-version.workspace = true\n' > "$w/crates/a/Cargo.toml"
+          printf "[package]\nname = 'b'\nversion = '0.1.0'\nrust-version-note = '9.9'\nrust-version = '1.85.1'\n" > "$w/crates/b/Cargo.toml"
+          resolve_msrv_from_cargo "$w/crates/a"; [ "$RESOLVED_MSRV" = "1.84" ]
+          resolve_msrv_from_cargo "$w/crates/b"; [ "$RESOLVED_MSRV" = "1.85.1" ]
+          # A line inside a value that starts with a bracket is no table header.
+          printf '[package]\nname = "c"\nmetadata.x = [\n  [1, 2],\n]\nrust-version = "1.86"\n' > "$w/crates/c/Cargo.toml"
+          resolve_msrv_from_cargo "$w/crates/c"; [ "$RESOLVED_MSRV" = "1.86" ]
+          resolve_msrv_from_cargo "$w"; [ "$RESOLVED_MSRV" = "1.84" ]
+          echo "✓ rust-version workspace and TOML parsing passed"
+
+      - name: timing-start ignores an invalid sample-interval, timing-report keeps 0% CPU, falls back on columns and escapes pipes
+        run: bash tests/timing-render.sh
+
+      - name: the timing clock takes milliseconds from full nanoseconds and never runs backwards
+        run: bash tests/timing-now.sh
 
   selftest-node:
     name: exercise the sealed-node action

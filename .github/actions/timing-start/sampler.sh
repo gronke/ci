@@ -43,13 +43,20 @@ read -r prev_total prev_idle <<<"$(cpu_totals)"
 : "${prev_total:=0}" "${prev_idle:=0}"
 
 while :; do
-  sleep "$interval"
+  sleep "$interval" || exit 0
   if [ -n "$pidfile" ] && [ ! -f "$pidfile" ]; then exit 0; fi
   [ "$(date +%s)" -lt "$deadline" ] || exit 0
 
-  now="$(date +%s%3N 2>/dev/null || true)"
-  case "$now" in
-    '' | *[!0-9]*) now="$(( $(date +%s) * 1000 ))" ;;
+  # As timing_now_ms in _lib/timing.sh, which this script does not source:
+  # the full nanoseconds cut to milliseconds, since a width on %N loses the
+  # fraction's leading zeros under some dates, and whole seconds without them.
+  now="$(date +%s.%N 2>/dev/null || true)"
+  seconds="${now%%.*}"
+  nanos="${now#*.}"
+  case "$seconds" in '' | *[!0-9]*) nanos="" ;; esac
+  case "$nanos" in
+    [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) now="${seconds}${nanos%??????}" ;;
+    *) now="$(( $(date +%s) * 1000 ))" ;;
   esac
 
   read -r total idle <<<"$(cpu_totals)"

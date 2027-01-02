@@ -100,11 +100,14 @@ fi
 
 cores="$(awk -F'\t' '$1 == "runner.cores" {print $2}' "$dir/notes.tsv" 2>/dev/null | tail -1)"
 case "$cores" in '' | 0 | *[!0-9]*) cores=0 ;; esac
+case "${COLUMNS:-}" in '' | *[!0-9]*) COLUMNS=12 ;; esac
+[ "$((10#$COLUMNS))" -gt 0 ] || COLUMNS=12
 
 # One pass: boundaries define the stages, samples are bucketed into them.
-# Emits TSV per stage: name, ms, peak load, mean load, peak mem kB, shape.
+# Emits TSV per stage: name, ms, peak cpu, mean cpu, peak mem kB, shape, sample count.
 stats="$dir/stages.tsv"
-awk -F'\t' -v cols="$COLUMNS" -v cores="$cores" -v OFS='\t' '
+rm -f "$stats.sorted"
+awk -F'\t' -v cols="$COLUMNS" -v OFS='\t' '
   FNR == 1 { file++ }
 
   # boundaries.tsv
@@ -145,6 +148,7 @@ awk -F'\t' -v cols="$COLUMNS" -v cores="$cores" -v OFS='\t' '
     # The final boundary is the sentinel; it closes stage n-1 and is not a stage.
     for (i = 1; i < n; i++) {
       dur = at[i + 1] - at[i]
+      if (dur < 0) dur = 0
       mean = (cnt[i] > 0) ? sum[i] / cnt[i] : 0
       shape = ""
       if (cnt[i] > 0) {
@@ -160,7 +164,7 @@ awk -F'\t' -v cols="$COLUMNS" -v cores="$cores" -v OFS='\t' '
           shape = shape sprintf("%d", lvl)
         }
       }
-      print nm[i], dur, peak[i] + 0, mean, pmem[i] + 0, shape
+      print nm[i], dur, peak[i] + 0, mean, pmem[i] + 0, shape, cnt[i] + 0
     }
   }
 ' "$bounds" "$dir/samples.tsv" > "$stats"
@@ -169,7 +173,7 @@ total_ms="$(awk -F'\t' '{t += $2} END {print t + 0}' "$stats")"
 # Digits or zero: an arithmetic expansion on an empty operand is a bash syntax
 # error that drops the rest of the output block, and a failed awk leaves it empty.
 case "$total_ms" in '' | *[!0-9]*) total_ms=0 ;; esac
-sampled="$(awk -F'\t' '$6 ~ /[1-8]/ {c++} END {print c + 0}' "$stats")"
+sampled="$(awk -F'\t' '$7 + 0 > 0 {c++} END {print c + 0}' "$stats")"
 
 case "$ORDER" in
   chronological) sorted="$stats" ;;
@@ -238,6 +242,10 @@ fmt_ms() {
       }
       return out
     }
+    function esc(s) {
+      gsub(/\|/, "\\|", s)
+      return s
+    }
     BEGIN {
       blk[1] = "▁"; blk[2] = "▂"; blk[3] = "▃"; blk[4] = "▄"
       blk[5] = "▅"; blk[6] = "▆"; blk[7] = "▇"; blk[8] = "█"
@@ -246,13 +254,14 @@ fmt_ms() {
       row = ""
       if (source == "api") {
         share = (total > 0) ? 100 * $2 / total : 0
-        row = sprintf("| %s | %s | %d%% ", $1, fmt($2), share + 0.5)
+        row = sprintf("| %s | %s | %d%% ", esc($1), fmt($2), share + 0.5)
       }
       if (sampled > 0) {
         # Effective busy cores alongside the percentage: "62% (5.0 of 8)" says
         # what a bigger runner would and would not have bought.
-        peak = ($3 > 0) ? (cores > 0 ? sprintf("%d%% (%.1f of %d)", $3, $3 * cores / 100, cores) : sprintf("%d%%", $3)) : ""
-        mean = ($4 > 0) ? sprintf("%d%%", $4 + 0.5) : ""
+        has_samples = ($7 + 0 > 0)
+        peak = has_samples ? (cores > 0 ? sprintf("%d%% (%.1f of %d)", $3, $3 * cores / 100, cores) : sprintf("%d%%", $3)) : ""
+        mean = has_samples ? sprintf("%d%%", $4 + 0.5) : ""
         # A stage shorter than one sampling interval has no shape; empty
         # backticks would render as a stray code span rather than as a blank.
         shape = (length($6) > 0) ? "`" spark($6) "`" : ""
@@ -286,7 +295,7 @@ fmt_ms() {
     echo
     echo "| key | value |"
     echo "| --- | --- |"
-    grep '^cache\.' "$dir/notes.tsv" | awk -F'\t' '{printf "| `%s` | %s |\n", $1, $2}'
+    grep '^cache\.' "$dir/notes.tsv" | awk -F'\t' '{ k = $1; v = $2; gsub(/\|/, "\\|", k); gsub(/\|/, "\\|", v); printf "| `%s` | %s |\n", k, v }'
   fi
 } > "$dir/report.md"
 

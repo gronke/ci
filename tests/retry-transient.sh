@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Exercise _lib/retry-transient.sh: registry and crates.io network timeouts
-# retry, genuine build errors fail once keeping their exit status, pipefail is
-# confined to the helper, and non-numeric bounds fail fast.
+# retry, genuine build errors fail once keeping their exit status, the caller's
+# pipefail is neither needed nor touched, and non-numeric bounds fail fast.
 set -euo pipefail
 
 GITHUB_WORKSPACE="${GITHUB_WORKSPACE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -52,9 +52,9 @@ retry_transient genuine >/dev/null || status=$?
 [ "$(cat "$count")" = "1" ] || { echo "::error::a genuine build failure was retried"; exit 1; }
 [ "$status" = "7" ] || { echo "::error::a genuine build failure lost its exit status ($status)"; exit 1; }
 
-# The helper reads failure off a pipeline, so it enforces pipefail
-# itself: a caller without it must still be told the truth, and must
-# get its own options back.
+# The helper reads failure off a pipeline without relying on pipefail:
+# a caller without it must still be told the truth, and keeps its own
+# options.
 set +o pipefail
 status=0
 retry_transient genuine >/dev/null || status=$?

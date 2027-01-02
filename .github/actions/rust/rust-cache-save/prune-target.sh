@@ -5,6 +5,8 @@
 # archive and the tar/zstd staging that can fill the runner disk at save time.
 #
 # DRY_RUN=1 prints what would go instead of removing it, for local runs.
+# STATS=true records the size before the prune as RUST_CI_TARGET_BYTES_BEFORE_PRUNE
+# in the job environment, for the statistics step.
 set -euo pipefail
 
 # RUST_CI_TARGET_DIR is workspace-relative (the same string the cache paths
@@ -36,6 +38,18 @@ remove() {
 }
 
 du -sh "$target" | sed 's/^/before: /'
+# The size in bytes feeds the statistics step's prune ratio; it is a second walk
+# of the tree ahead of the upload, so it runs only where the statistics are on.
+if [ "${STATS:-}" = "true" ] && [ "${DRY_RUN:-}" != "1" ] && [ -n "${GITHUB_ENV:-}" ]; then
+  before_bytes="$(du -sb "$target" 2>/dev/null | cut -f1 || true)"
+  case "$before_bytes" in
+    '' | *[!0-9]*)
+      before_kb="$(du -sk "$target" 2>/dev/null | awk '{print $1}' || true)"
+      case "$before_kb" in '' | *[!0-9]*) before_bytes="" ;; *) before_bytes=$(( before_kb * 1024 )) ;; esac
+      ;;
+  esac
+  [ -n "$before_bytes" ] && echo "RUST_CI_TARGET_BYTES_BEFORE_PRUNE=$before_bytes" >> "$GITHUB_ENV"
+fi
 
 # Non-cargo cache families (e.g. a C++ build tree such as pdfium's out/):
 # there is no workspace metadata to prune against, and the directory IS the
