@@ -6,6 +6,7 @@ Run it last in the tag run of the release pipeline, behind [`require-signed-tag`
 ## Usage
 
 ```yaml
+environment: release   # required reviewers + v* tag policy, matched in crates.io Trusted Publishing
 permissions:
   id-token: write   # crates.io Trusted Publishing
 steps:
@@ -45,4 +46,5 @@ steps:
 - The already-published probe runs before the credential is read, so an allowed re-run needs no token.
 - The token reaches cargo through one call's environment and is never written to disk (no `cargo login`).
 - `rust-lang/crates-io-auth-action` sets a `token` output (needs `id-token: write`) and never exports `CARGO_REGISTRY_TOKEN`; an upload is irreversible, a published version can only be yanked.
+- Create and verify a protected GitHub Environment (`release` with required reviewers and a `v*` tag policy) before referencing `environment: release` on the publish job or configuring that environment name in crates.io Trusted Publishing; without an environment claim, crates.io accepts OIDC tokens from any ref running a matching workflow filename, so a same-repo branch modifying `release.yml` could otherwise publish (see [Protecting the publish environment](../../../../docs/release-flow.md#protecting-the-publish-environment)).
 - The upload runs on the tag ref behind `require-signed-tag`, so an unsigned or lightweight tag never reaches the registry; a job-level `CARGO_REGISTRY_TOKEN` is the fallback credential.
