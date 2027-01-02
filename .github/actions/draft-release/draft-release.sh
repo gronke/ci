@@ -12,6 +12,9 @@
 #   INPUT_GIT_USER_EMAIL committer email for the marker tag
 set -euo pipefail
 
+# shellcheck source=../_lib/git-token.sh disable=SC1091
+source "$GITHUB_ACTION_PATH/../_lib/git-token.sh"
+
 VERSION="$INPUT_VERSION"
 TITLE="${INPUT_TITLE:-v${VERSION}}"
 
@@ -62,7 +65,7 @@ if [ -s release-tag.md ]; then
 else
   git tag -a -m "v${VERSION} candidate ${n}" "v${VERSION}-rc${n}" "${GITHUB_SHA}"
 fi
-git push origin "refs/tags/v${VERSION}-rc${n}" || {
+git_with_token push origin "refs/tags/v${VERSION}-rc${n}" || {
   echo "::error::the marker push was rejected (GH013). The tag ruleset must let Actions create unsigned v*-rc* markers: exclude v*-rc* from creation-restricting tag rules."
   exit 1
 }

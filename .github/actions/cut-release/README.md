@@ -48,7 +48,9 @@ steps:
 
 - The branch guard runs first: an existing `release/vX.Y.Z` on origin refuses before the changelog is touched.
 - The dispatch is explicit because a push made with the workflow token triggers no workflows.
+- A `token` other than the workflow's own is also what git pushes with: that push triggers the release branch's `on: push` workflows itself, so nothing is dispatched.
+- Without such a `token`, git pushes with the credential `actions/checkout` persisted.
 - The merge-back needs the repository setting "Allow GitHub Actions to create and approve pull requests".
 - A pull request opened with the workflow token triggers no CI; pass a machine-user or App token with matching `git-user-*` inputs when it must.
-- With the `release-branches` ruleset active, the token's identity must be in that ruleset's bypass list, since the push creates `release/vX.Y.Z` (see [the release flow](../../../docs/release-flow.md#rulesets)).
+- With the `release-branches` ruleset active, `token` must belong to an identity in that ruleset's bypass list on both personal and organization repositories, since the default workflow token cannot bypass `release-branches` (see [the release flow](../../../docs/release-flow.md#rulesets)).
 - The release commit is `chore: release vX.Y.Z` and carries the changelog and, when stamped, the citation file.

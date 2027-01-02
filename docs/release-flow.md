@@ -55,6 +55,7 @@ Marker tags append `-rcN` to the tag name, so `v1.0.0-rc1-rc2` marks the second 
 ## Phases
 
 **Cut** (`cut-release`): a `workflow_dispatch` on the default branch rewrites `[Unreleased]` into `[X.Y.Z] - <date>`, stamps `CITATION.cff` where one exists, pushes `release/vX.Y.Z`, opens the merge-back pull request, and dispatches the release pipeline on the branch, since a push made with the workflow token triggers no workflows.
+With a `token` other than the workflow's own, git pushes with that token, the push triggers the pipeline itself, and `cut-release` dispatches nothing.
 It refuses an empty `[Unreleased]` section and an existing release branch.
 
 **Gate** (`check-release-readiness`, `require-signed-tag`, `publish-draft-release` with `seal-only`): every run checks that the ref-derived version equals the declared one, and for a publishable crate that `cargo publish --dry-run` passes and the version is not on crates.io.
@@ -99,13 +100,14 @@ gh api repos/{owner}/{repo}/rulesets --input .github/rulesets/release-branches.j
 ```
 
 `release-branches` restricts creation, update and deletion of `release/v*` branches to repository admins (the bypass actor); a repository with another `branch-prefix` on `cut-release` edits the pattern.
-The built-in Actions app is not accepted as a bypass actor on an organization-owned repository (the API answers "Actor GitHub Actions integration must be part of the ruleset source or owner organization"), so with this ruleset active the cut pushes through `cut-release`'s `token` input with an identity from the bypass list: a fine-grained token of a repository admin, or a GitHub App installed on the organization and added as an `Integration` actor.
+The default `GITHUB_TOKEN` has no bypass actor in `release-branches` on either personal or organization repositories (and GitHub does not accept the built-in Actions app as a bypass actor on organization repositories), so with this ruleset active the cut pushes through `cut-release`'s `token` input with a bypass-listed identity (an installed GitHub App added as an `Integration` actor, or an admin's fine-grained token), or is pushed locally as an admin.
+On a single-maintainer repository that cuts with the default `GITHUB_TOKEN`, omit `release-branches` and rely on `tags-maintainer-only` plus `require-signed-tag` to guard publication: a release branch can only build a draft and unsigned candidate markers.
 
 ## Repository settings the flow relies on
 
 - Settings > Actions > General: "Allow GitHub Actions to create and approve pull requests", or `cut-release` fails at the merge-back.
 - The `tags-maintainer-only` ruleset above, or one of the same shape: Actions may create `v*-rc*` markers (and the bare `v<MAJOR>` tags when `moving-major` is on), final `v*` tags are for admins.
-- The `release-branches` ruleset above, or one of the same shape, and a `token` on `cut-release` whose identity is in its bypass list; the workflow token has none on an organization-owned repository.
+- The `release-branches` ruleset above, or one of the same shape, when paired with a bypass-listed `token` on `cut-release` (GitHub App or admin token) or local admin cuts; omit `release-branches` when cutting with the default `GITHUB_TOKEN` on a single-maintainer repository.
 - Immutable releases (Settings > General > Releases): the flip freezes the release, its assets and its tag, which is what makes a published release final and a spent version unrecoverable.
 - A release-signing key (OpenPGP or SSH) registered with the GitHub account that pushes the tag; GitHub verifies the tag object against the keys registered to the account whose verified email matches the tagger identity.
 - A protected `release` environment on the publish job (required reviewers plus a `v*` tag deployment policy), created and verified before enabling the workflow or binding crates.io Trusted Publishing so non-tag refs and unapproved runs cannot mint a registry token.
@@ -165,6 +167,7 @@ After verification, add `environment: release` to the `publish` job in `release.
 | does not carry the content the last build sealed | The branch moved after the candidate, or the merge-back rebase brought other changes; re-tag the newest marker commit (or a tree-identical tip), or push the branch and let a new candidate build. |
 | tag/expected version != declared version | The ref name, the crate version and the changelog section must agree; fix the branch content. |
 | already published on crates.io | A published version cannot be replaced; bump the version and cut again. |
+| GH013 on the release-branch push | The `release-branches` ruleset restricts `release/v*` to its bypass list and the default `GITHUB_TOKEN` is not in it; pass a bypass-listed GitHub App or admin token through `cut-release`'s `token` input, cut locally as admin, or disable `release-branches` on a single-maintainer repo. |
 | GH013 on the marker push | A tag ruleset restricts `v*-rc*`; exclude the markers from every creation-restricting tag rule. |
 | GH013 on the final tag push | The ruleset restricts final `v*` tags to admins; push from an account the bypass names. |
 | no candidate marker for vX.Y.Z | The tag arrived without a candidate build; cut a release branch first. |
